@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Crisp monochrome broadsheet notification emblem for Android status bar -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4,4C2.9,4 2,4.9 2,6v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2H4zM6,8h5v2H6V8zM6,12h12v2H6v-2zM6,16h8v2H6v-2zM13,8h5v2h-5V8z" />
+</vector>

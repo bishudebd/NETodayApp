@@ -1,0 +1,212 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated NEToday user profile, preferences, preferred job categories, and notification topic settings.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name from Google Sign-In."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Optional user email address (private to owner)."
+        },
+        "photoUrl": {
+          "type": "string",
+          "format": "uri",
+          "description": "Optional Google profile photo URL."
+        },
+        "darkMode": {
+          "type": "boolean",
+          "description": "Whether the user prefers dark theme."
+        },
+        "notificationsEnabled": {
+          "type": "boolean",
+          "description": "Master toggle for push notification alerts."
+        },
+        "preferredCategories": {
+          "type": "array",
+          "description": "Bounded list of preferred job/education category slugs (max 20)."
+        },
+        "notificationTopics": {
+          "type": "array",
+          "description": "Bounded list of subscribed FCM notification topic keys (max 20)."
+        },
+        "fcmToken": {
+          "type": "string",
+          "description": "Optional latest device Firebase Cloud Messaging registration token."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation and update."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "darkMode",
+        "notificationsEnabled",
+        "preferredCategories",
+        "notificationTopics",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedBookmark": {
+      "title": "SyncedBookmark",
+      "description": "A NEToday WordPress article bookmarked by the user and synchronized across devices.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "articleId": {
+          "type": "integer",
+          "description": "WordPress post numeric ID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Plain-text article headline."
+        },
+        "excerpt": {
+          "type": "string",
+          "description": "Short article summary."
+        },
+        "link": {
+          "type": "string",
+          "format": "uri",
+          "description": "Canonical NEToday.in article URL."
+        },
+        "featuredImageUrl": {
+          "type": "string",
+          "format": "uri",
+          "description": "Optional featured image URL."
+        },
+        "publishedDate": {
+          "type": "string",
+          "description": "ISO-8601 published date string from WordPress."
+        },
+        "categoryName": {
+          "type": "string",
+          "description": "Primary category display label."
+        },
+        "categorySlug": {
+          "type": "string",
+          "description": "Primary category slug."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() when bookmarked."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation and update."
+        }
+      },
+      "required": [
+        "userId",
+        "articleId",
+        "title",
+        "excerpt",
+        "link",
+        "publishedDate",
+        "categoryName",
+        "categorySlug",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserDevice": {
+      "title": "UserDevice",
+      "description": "Per-device FCM registration token and alert preference snapshot scoped privately under an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "Stable per-install alphanumeric device identifier."
+        },
+        "fcmToken": {
+          "type": "string",
+          "description": "Current Firebase Cloud Messaging registration token for this Android device."
+        },
+        "platform": {
+          "type": "string",
+          "description": "Client platform identifier (always 'android')."
+        },
+        "appVersion": {
+          "type": "string",
+          "description": "Installed NEToday Android version name."
+        },
+        "notificationsEnabled": {
+          "type": "boolean",
+          "description": "Whether push alerts are enabled on this device."
+        },
+        "notificationTopics": {
+          "type": "array",
+          "description": "Bounded list of FCM topics subscribed on this device (max 20)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on initial registration."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on every token refresh or sync."
+        }
+      },
+      "required": [
+        "userId",
+        "deviceId",
+        "fcmToken",
+        "platform",
+        "appVersion",
+        "notificationsEnabled",
+        "notificationTopics",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private user profile, theme preference, preferred categories, and notification topic subscriptions."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": {
+        "$ref": "#/entities/SyncedBookmark"
+      },
+      "description": "User's cross-device synchronized bookmarked articles."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": {
+        "$ref": "#/entities/UserDevice"
+      },
+      "description": "User's private per-device FCM token registration and token refresh records."
+    }
+  }
+}

@@ -1,0 +1,184 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedStringList(value, maxLen) {
+      return value is list &&
+             value.size() <= maxLen &&
+             (value.size() == 0 || (value[0] is string && value[0].size() <= 80));
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.darkMode is bool &&
+             data.notificationsEnabled is bool &&
+             isBoundedStringList(data.preferredCategories, 20) &&
+             isBoundedStringList(data.notificationTopics, 20) &&
+             (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSyncedBookmark(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.articleId is int && data.articleId > 0 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+             data.excerpt is string && data.excerpt.size() <= 1000 &&
+             data.link is string && data.link.size() >= 1 && data.link.size() <= 500 &&
+             (!('featuredImageUrl' in data) || (data.featuredImageUrl is string && data.featuredImageUrl.size() <= 500)) &&
+             data.publishedDate is string && data.publishedDate.size() <= 64 &&
+             data.categoryName is string && data.categoryName.size() <= 100 &&
+             data.categorySlug is string && data.categorySlug.size() <= 100 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserDevice(data, deviceId) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.deviceId is string && data.deviceId == deviceId &&
+             data.fcmToken is string && data.fcmToken.size() >= 10 && data.fcmToken.size() <= 300 &&
+             data.platform is string && data.platform == 'android' &&
+             data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32 &&
+             data.notificationsEnabled is bool &&
+             isBoundedStringList(data.notificationTopics, 20) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- COLLECTIONS ---
+
+    match /users/{userId} {
+      // PII isolation: owner-only get, never allow listing all users
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'darkMode', 'notificationsEnabled',
+                         'preferredCategories', 'notificationTopics', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'photoUrl', 'darkMode',
+                         'notificationsEnabled', 'preferredCategories', 'notificationTopics',
+                         'fcmToken', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'photoUrl', 'darkMode',
+                         'notificationsEnabled', 'preferredCategories', 'notificationTopics',
+                         'fcmToken', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // User-scoped bookmarked articles subcollection
+      match /bookmarks/{bookmarkId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(bookmarkId);
+        // Subcollection wildcard enforces ownership without inspecting existing()
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(bookmarkId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'articleId', 'title', 'excerpt', 'link',
+                           'publishedDate', 'categoryName', 'categorySlug',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'articleId', 'title', 'excerpt', 'link',
+                           'featuredImageUrl', 'publishedDate', 'categoryName',
+                           'categorySlug', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidSyncedBookmark(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(bookmarkId) &&
+                         isValidSyncedBookmark(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().articleId == existing().articleId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'excerpt', 'link', 'featuredImageUrl',
+                           'publishedDate', 'categoryName', 'categorySlug', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(bookmarkId);
+      }
+
+      // User-scoped per-device FCM registration & refresh subcollection
+      match /devices/{deviceId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(deviceId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(deviceId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'deviceId', 'fcmToken', 'platform', 'appVersion',
+                           'notificationsEnabled', 'notificationTopics', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'deviceId', 'fcmToken', 'platform', 'appVersion',
+                           'notificationsEnabled', 'notificationTopics', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidUserDevice(incoming(), deviceId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(deviceId) &&
+                         isValidUserDevice(incoming(), deviceId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().deviceId == existing().deviceId &&
+                         incoming().platform == existing().platform &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'fcmToken', 'appVersion', 'notificationsEnabled',
+                           'notificationTopics', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(deviceId);
+      }
+    }
+  }
+}

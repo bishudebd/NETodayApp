@@ -1,0 +1,86 @@
+<resources>
+    <string name="app_name">NEToday</string>
+    <string name="app_tagline">Your Career &amp; Education Update Partner</string>
+    <string name="default_notification_channel_id">netoday_job_alerts</string>
+    <string name="notification_channel_name">NEToday Job &amp; Exam Alerts</string>
+    <string name="notification_channel_desc">Breaking government job notifications, admit cards, exam results, and scholarship updates.</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_jobs">Jobs</string>
+    <string name="nav_updates">Updates</string>
+    <string name="nav_saved">Saved</string>
+    <string name="nav_profile">Profile</string>
+
+    <!-- Common Actions & Accessibility -->
+    <string name="action_search">Search jobs, results, admit cards…</string>
+    <string name="action_retry">Try Again</string>
+    <string name="action_see_all">View All</string>
+    <string name="action_bookmark">Save article</string>
+    <string name="action_unbookmark">Remove from saved</string>
+    <string name="action_share">Share article</string>
+    <string name="action_back">Navigate back</string>
+    <string name="action_apply_online">Apply Online</string>
+    <string name="action_official_notification">Official Notification</string>
+    <string name="action_official_website">Official Website</string>
+    <string name="action_open_website">Read on NEToday.in</string>
+    <string name="action_sign_in_google">Sign in with Google</string>
+    <string name="action_sign_out">Sign Out</string>
+    <string name="action_clear_history">Clear History</string>
+    <string name="article_external_link_notice">External links open securely in your device browser</string>
+    <string name="article_scroll_table_hint">Swipe horizontally to view all columns</string>
+    <string name="briefing_important_dates">Important Dates</string>
+    <string name="briefing_vacancy_info">Vacancy Information</string>
+    <string name="briefing_qualification_eligibility">Qualification &amp; Eligibility</string>
+    <string name="briefing_age_limit">Age Limit</string>
+    <string name="briefing_application_fees">Application Fees</string>
+    <string name="briefing_selection_process">Selection Process</string>
+    <string name="briefing_how_to_apply">How to Apply</string>
+
+    <!-- Sections -->
+    <string name="section_breaking">BREAKING UPDATE</string>
+    <string name="section_featured">Featured Government Jobs</string>
+    <string name="section_latest_jobs">Latest Job Notifications</string>
+    <string name="section_tripura_jobs">Tripura Government Jobs</string>
+    <string name="section_northeast_jobs">Northeast Government Jobs</string>
+    <string name="section_central_jobs">Central Government Jobs</string>
+    <string name="section_banking_jobs">Banking Jobs</string>
+    <string name="section_admit_cards">Admit Card Updates</string>
+    <string name="section_exam_results">Examination Results</string>
+    <string name="section_scholarships">Scholarship Updates</string>
+    <string name="section_education_news">Education News</string>
+    <string name="section_popular_categories">Popular Categories</string>
+    <string name="section_latest_articles">Latest Articles</string>
+    <string name="section_related_articles">Related Updates</string>
+
+    <!-- Empty & Error States -->
+    <string name="empty_saved_title">No Saved Articles Yet</string>
+    <string name="empty_saved_desc">Bookmark job notifications, admit cards, or syllabus guides to read them anytime — even offline.</string>
+    <string name="empty_search_title">No Matching Updates Found</string>
+    <string name="empty_search_desc">Try searching by exam name like TPSC, SSC, Railway, Admit Card, or Scholarship.</string>
+    <string name="error_network_title">Unable to Reach NEToday</string>
+    <string name="error_network_desc">Please check your internet connection and pull down to refresh. Previously viewed articles remain available in Saved.</string>
+    <string name="offline_banner">Offline mode — showing cached updates</string>
+
+    <!-- Profile & Legal -->
+    <string name="about_netoday_body">NEToday.in is an employment and education information portal serving Tripura and North East India. We provide the latest government job notifications, recruitment updates, admit cards, examination results, scholarships and career information to help students and job seekers stay informed.</string>
+    <string name="about_app_title">About App</string>
+    <string name="about_app_brand_name">NEToday.in</string>
+    <string name="about_app_tagline">Jobs • Results • Admit Cards • Scholarships</string>
+    <string name="about_app_founder_section">Founder &amp; Developer</string>
+    <string name="about_app_founder_name">Bishudeb Debbarma</string>
+    <string name="about_app_founder_designation">Founder &amp; Web Editor</string>
+    <string name="about_app_founder_description">Founder of NEToday.in, building useful digital resources for students and job seekers.</string>
+    <string name="about_app_contact_section">Contact Information</string>
+    <string name="about_app_label_website">Website</string>
+    <string name="about_app_website_display">https://netoday.in</string>
+    <string name="about_app_label_country">Country</string>
+    <string name="about_app_country_value">India 🇮🇳</string>
+    <string name="about_app_label_email">Email</string>
+    <string name="about_app_section_about">About the App</string>
+    <string name="about_app_description">NEToday.in is an employment and education information portal serving Tripura and North East India. We provide the latest government job notifications, recruitment updates, admit cards, examination results, scholarships and career information to help students and job seekers stay informed.</string>
+    <string name="about_app_footer">© NEToday.in • Tripura &amp; North East India</string>
+    <string name="privacy_policy_body">NEToday respects your privacy. You can browse all public articles without creating an account. If you sign in with Google, your saved bookmarks, preferred job categories, and notification topic choices are securely stored in Firebase Cloud Firestore under your private account for cross-device synchronization. We never sell personal data or expose credentials.</string>
+    <string name="contact_email">info@netoday.in</string>
+    <string name="website_url">https://netoday.in</string>
+</resources>

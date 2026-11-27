@@ -1,0 +1,6 @@
+{
+  "name": "NEToday",
+  "description": "Your Career & Education Update Partner — Government jobs, admit cards, exam results, scholarships, and education news for Tripura, Northeast India, and All India.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
