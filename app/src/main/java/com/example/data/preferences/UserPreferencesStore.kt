@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.repository.DeviceRegistrationStore
 import com.example.domain.model.DeviceRegistrationState
 import com.example.domain.model.HomeLayoutStyle
 import com.example.domain.model.NotificationTopic
@@ -22,7 +23,7 @@ private val Context.netodayPrefsDataStore: DataStore<Preferences> by preferences
     name = "netoday_user_settings"
 )
 
-class UserPreferencesStore(context: Context) {
+class UserPreferencesStore(context: Context) : DeviceRegistrationStore {
     private val dataStore = context.applicationContext.netodayPrefsDataStore
 
     private object Keys {
@@ -34,11 +35,15 @@ class UserPreferencesStore(context: Context) {
         val FCM_TOKEN = stringPreferencesKey("fcm_token")
         val FCM_TOKEN_UPDATED_AT = longPreferencesKey("fcm_token_updated_at")
         val PENDING_TOPIC_SYNC = booleanPreferencesKey("pending_topic_sync")
+        val WP_SYNCED_FCM_TOKEN = stringPreferencesKey("wp_synced_fcm_token")
+        val WP_SYNCED_AT = longPreferencesKey("wp_synced_at")
+        val WP_SYNCED_FINGERPRINT = stringPreferencesKey("wp_synced_fingerprint")
+        val PENDING_WP_DEVICE_SYNC = booleanPreferencesKey("pending_wp_device_sync")
         val HAS_PROMPTED_NOTIFICATION_PERMISSION = booleanPreferencesKey("has_prompted_notification_permission")
         val HOME_LAYOUT_STYLE = stringPreferencesKey("home_layout_style")
     }
 
-    val settingsFlow: Flow<UserSettings> = dataStore.data.map { prefs ->
+    override val settingsFlow: Flow<UserSettings> = dataStore.data.map { prefs ->
         val rawTopics = prefs[Keys.NOTIFICATION_TOPICS]
         val normalizedTopics = if (rawTopics == null) {
             NotificationTopic.defaultTopicKeys
@@ -55,12 +60,16 @@ class UserPreferencesStore(context: Context) {
         )
     }
 
-    val deviceRegistrationFlow: Flow<DeviceRegistrationState> = dataStore.data.map { prefs ->
+    override val deviceRegistrationFlow: Flow<DeviceRegistrationState> = dataStore.data.map { prefs ->
         DeviceRegistrationState(
             deviceId = prefs[Keys.DEVICE_ID].orEmpty(),
             fcmToken = prefs[Keys.FCM_TOKEN],
             lastRegisteredAtMillis = prefs[Keys.FCM_TOKEN_UPDATED_AT] ?: 0L,
-            pendingTopicSync = prefs[Keys.PENDING_TOPIC_SYNC] ?: false
+            pendingTopicSync = prefs[Keys.PENDING_TOPIC_SYNC] ?: false,
+            wordPressSyncedToken = prefs[Keys.WP_SYNCED_FCM_TOKEN],
+            wordPressSyncedAtMillis = prefs[Keys.WP_SYNCED_AT] ?: 0L,
+            wordPressSyncedFingerprint = prefs[Keys.WP_SYNCED_FINGERPRINT],
+            pendingWordPressSync = prefs[Keys.PENDING_WP_DEVICE_SYNC] ?: false
         )
     }
 
@@ -75,9 +84,9 @@ class UserPreferencesStore(context: Context) {
     }
 
     /**
-     * Returns a stable, alphanumeric per-install device ID (compatible with Firestore `isValidId`).
+     * Returns a stable, alphanumeric per-install device ID (compatible with WordPress & Firestore).
      */
-    suspend fun getOrCreateDeviceId(): String {
+    override suspend fun getOrCreateDeviceId(): String {
         val existing = dataStore.data.first()[Keys.DEVICE_ID]
         if (!existing.isNullOrBlank()) return existing
         val generated = "android_${UUID.randomUUID().toString().replace("-", "").take(24)}"
@@ -89,7 +98,7 @@ class UserPreferencesStore(context: Context) {
         return dataStore.data.first()[Keys.DEVICE_ID] ?: generated
     }
 
-    suspend fun saveFcmToken(token: String, registeredAtMillis: Long = System.currentTimeMillis()) {
+    override suspend fun saveFcmToken(token: String, registeredAtMillis: Long) {
         val safeToken = token.trim().take(300)
         if (safeToken.isBlank()) return
         dataStore.edit { prefs ->
@@ -98,7 +107,28 @@ class UserPreferencesStore(context: Context) {
         }
     }
 
-    suspend fun setPendingTopicSync(pending: Boolean) {
+    override suspend fun markWordPressDeviceSynced(
+        token: String,
+        fingerprint: String,
+        syncedAtMillis: Long
+    ) {
+        val safeToken = token.trim().take(300)
+        if (safeToken.isBlank()) return
+        dataStore.edit { prefs ->
+            prefs[Keys.WP_SYNCED_FCM_TOKEN] = safeToken
+            prefs[Keys.WP_SYNCED_FINGERPRINT] = fingerprint
+            prefs[Keys.WP_SYNCED_AT] = syncedAtMillis
+            prefs[Keys.PENDING_WP_DEVICE_SYNC] = false
+        }
+    }
+
+    override suspend fun setPendingWordPressDeviceSync(pending: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.PENDING_WP_DEVICE_SYNC] = pending
+        }
+    }
+
+    override suspend fun setPendingTopicSync(pending: Boolean) {
         dataStore.edit { prefs ->
             prefs[Keys.PENDING_TOPIC_SYNC] = pending
         }

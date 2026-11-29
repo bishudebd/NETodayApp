@@ -27,7 +27,8 @@ class BookmarkSyncRepository(
     private val articleDao: CachedArticleDao,
     private val preferencesStore: UserPreferencesStore,
     private val firestoreRepo: FirestoreUserRepository,
-    private val analytics: NetodayAnalytics
+    private val analytics: NetodayAnalytics,
+    private val deviceRegistrationRepository: DeviceRegistrationRepository? = null
 ) {
     val bookmarkedArticles: Flow<List<Article>> = articleDao.observeBookmarkedArticles()
         .map { list -> list.map { it.toDomain() } }
@@ -77,47 +78,66 @@ class BookmarkSyncRepository(
     }
 
     /**
-     * Registers or refreshes the device FCM token and subscribes to selected public job alert
-     * topics. Works for BOTH guest users (no sign-in required!) and signed-in users.
-     * If offline, marks `pendingTopicSync = true` so the monitor replays it automatically online.
+     * Registers or refreshes the device FCM token, subscribes to public alert topics
+     * (including `netoday-all-updates`), and syncs the device with WordPress REST API.
+     * Works automatically without requiring user login.
      */
-    suspend fun registerDeviceTokenAndTopics(appVersion: String = BuildConfig.VERSION_NAME): Boolean {
-        NotificationHelper.enableFcmAutoInit()
-        val deviceId = preferencesStore.getOrCreateDeviceId()
+    suspend fun registerDeviceTokenAndTopics(
+        forceWordPressSync: Boolean = false,
+        appVersion: String = BuildConfig.VERSION_NAME
+    ): Boolean {
         val current = preferencesStore.settingsFlow.first()
+        val deviceId = preferencesStore.getOrCreateDeviceId()
 
-        val token = NotificationHelper.fetchCurrentFcmToken()
-        if (!token.isNullOrBlank()) {
-            preferencesStore.saveFcmToken(token)
+        val outcome = if (deviceRegistrationRepository != null) {
+            deviceRegistrationRepository.registerCurrentDevice(
+                forceWordPressSync = forceWordPressSync,
+                appVersion = appVersion
+            )
+        } else {
+            NotificationHelper.enableFcmAutoInit()
+            val token = NotificationHelper.fetchCurrentFcmToken()
+            if (!token.isNullOrBlank()) {
+                preferencesStore.saveFcmToken(token)
+            }
+            val topicsSynced = NotificationHelper.syncTopicSubscriptions(
+                notificationsEnabled = current.notificationsEnabled,
+                selectedTopicKeys = current.notificationTopics
+            )
+            preferencesStore.setPendingTopicSync(!topicsSynced || token.isNullOrBlank())
+            DeviceRegistrationOutcome(
+                tokenAvailable = !token.isNullOrBlank(),
+                topicsSynced = topicsSynced,
+                wordPressSynced = false
+            )
         }
 
-        val topicsSynced = NotificationHelper.syncTopicSubscriptions(
-            notificationsEnabled = current.notificationsEnabled,
-            selectedTopicKeys = current.notificationTopics
-        )
-        preferencesStore.setPendingTopicSync(!topicsSynced || token.isNullOrBlank())
-
-        if (Firebase.auth.currentUser != null && !token.isNullOrBlank()) {
+        val latestToken = preferencesStore.deviceRegistrationFlow.first().fcmToken
+        if (Firebase.auth.currentUser != null && !latestToken.isNullOrBlank()) {
             firestoreRepo.registerOrRefreshDeviceToken(
                 deviceId = deviceId,
-                fcmToken = token,
+                fcmToken = latestToken,
                 appVersion = appVersion,
                 notificationsEnabled = current.notificationsEnabled,
                 notificationTopics = current.notificationTopics
             )
         }
-        return topicsSynced && !token.isNullOrBlank()
+        return outcome.isFullySynced
     }
 
     suspend fun retryPendingSyncIfNeeded(appVersion: String = BuildConfig.VERSION_NAME) {
-        val state = preferencesStore.deviceRegistrationFlow.first()
-        if (state.pendingTopicSync || !state.isTokenRegistered) {
-            registerDeviceTokenAndTopics(appVersion)
+        if (deviceRegistrationRepository != null) {
+            deviceRegistrationRepository.retryPendingSyncIfNeeded(appVersion)
+        } else {
+            val state = preferencesStore.deviceRegistrationFlow.first()
+            if (state.pendingTopicSync || !state.isTokenRegistered) {
+                registerDeviceTokenAndTopics(appVersion = appVersion)
+            }
         }
     }
 
     suspend fun syncDeviceTopicSubscriptions() {
-        registerDeviceTokenAndTopics()
+        registerDeviceTokenAndTopics(forceWordPressSync = true)
     }
 
     suspend fun setHomeLayoutStyle(style: HomeLayoutStyle) {
@@ -129,11 +149,15 @@ class BookmarkSyncRepository(
         val updated = transform(current)
         preferencesStore.applySyncedSettings(updated)
 
-        val topicsSynced = NotificationHelper.syncTopicSubscriptions(
-            notificationsEnabled = updated.notificationsEnabled,
-            selectedTopicKeys = updated.notificationTopics
-        )
-        preferencesStore.setPendingTopicSync(!topicsSynced)
+        if (deviceRegistrationRepository != null) {
+            deviceRegistrationRepository.registerCurrentDevice(forceWordPressSync = false)
+        } else {
+            val topicsSynced = NotificationHelper.syncTopicSubscriptions(
+                notificationsEnabled = updated.notificationsEnabled,
+                selectedTopicKeys = updated.notificationTopics
+            )
+            preferencesStore.setPendingTopicSync(!topicsSynced)
+        }
 
         if (Firebase.auth.currentUser != null) {
             firestoreRepo.updateUserSettings(updated)

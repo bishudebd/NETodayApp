@@ -17,7 +17,7 @@ enum class NotificationTopic(
     val isGeneralDefault: Boolean = false
 ) {
     NETODAY_ALL(
-        topicKey = "netoday_all",
+        topicKey = "netoday-all-updates",
         title = "NEToday All Updates (General)",
         description = "Default public feed for breaking job, exam & education alerts",
         isGeneralDefault = true
@@ -74,7 +74,8 @@ enum class NotificationTopic(
     );
 
     companion object {
-        const val GENERAL_TOPIC_KEY = "netoday_all"
+        const val GENERAL_TOPIC_KEY = "netoday-all-updates"
+        const val LEGACY_GENERAL_TOPIC_KEY = "netoday_all"
 
         val allTopicKeys: Set<String> = entries.map { it.topicKey }.toSet()
 
@@ -91,6 +92,7 @@ enum class NotificationTopic(
         )
 
         private val legacyTopicMapping: Map<String, String> = mapOf(
+            LEGACY_GENERAL_TOPIC_KEY to NETODAY_ALL.topicKey,
             "new_govt_jobs" to ALL_INDIA_GOVT_JOBS.topicKey,
             "tripura_jobs" to TRIPURA_GOVT_JOBS.topicKey,
             "exam_results" to RESULTS.topicKey,

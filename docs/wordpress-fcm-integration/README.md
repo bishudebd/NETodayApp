@@ -8,7 +8,8 @@ Complete production setup, installation, testing, and deployment guide for autom
 
 ```
 WordPress (Hostinger: https://netoday.in/)
-  └─ Plugin: NEToday App Manager (/wordpress-plugin/netoday-app-manager/)
+  └─ Plugin: NEToday App Manager v2.2.0 (/wordpress-plugin/netoday-app-manager/)
+       ├─ Automatic device registry: POST /wp-json/netoday/v1/devices/register -> wp_netoday_fcm_devices
        ├─ Automatic hooks: transition_post_status + post_updated + wp_after_insert_post
        ├─ Atomic MySQL dedup table (wp_netoday_push_dedup) + Real delivery logs (wp_netoday_push_logs)
        ├─ Reads Service Account JSON strictly OUTSIDE public_html via wp-config.php
@@ -16,14 +17,16 @@ WordPress (Hostinger: https://netoday.in/)
        ▼
 Firebase Cloud Messaging HTTP v1 API
   └─ POST https://fcm.googleapis.com/v1/projects/gen-lang-client-0141872699/messages:send
-       ├─ Uses FCM condition: `'netoday_all' in topics || '<category>' in topics` (zero duplicate alerts)
-       ├─ Or targeted single-device token for safe testing
+       ├─ Uses FCM condition: `'netoday-all-updates' in topics || '<category>' in topics` (zero duplicate alerts)
+       ├─ Or targeted single-device token for safe testing (auto-deactivates UNREGISTERED tokens)
        ▼
 NEToday Android App (in.netoday.app)
-  ├─ Auto-subscribes to `netoday_all` + default public categories (NO sign-in required)
+  ├─ Generates real FCM token via FirebaseMessaging.getInstance().token & handles onNewToken() rotation
+  ├─ Automatically registers/updates token via POST https://netoday.in/wp-json/netoday/v1/devices/register (NO sign-in required)
+  ├─ Auto-subscribes to `netoday-all-updates` + default public categories (unsubscribes legacy `netoday_all`)
   ├─ Requests Android 13+ POST_NOTIFICATIONS runtime permission on first launch
   ├─ NetodayMessagingService deduplicates by `event_id`, saves to Room Notification History, prefetches post
-  └─ Notification tap validates `post_id` / `https://netoday.in/...` and opens ArticleDetailScreen directly
+  └─ Notification tap validates `https://netoday.in/...` original URL / `post_id` and opens ArticleDetailScreen directly
 ```
 
 **Verified Security Safeguards:**
@@ -61,21 +64,25 @@ Your Android app (`app/google-services.json`) is already configured for:
 5. Set file permissions on `firebase-service-account.json` to **`600`** (owner read/write only — never publicly accessible over HTTP).
 
 ### B. Configure `wp-config.php`
-Open `public_html/wp-config.php` and add the following lines directly above `/* That's all, stop editing! Happy publishing. */`:
+Open `public_html/wp-config.php` and add the following lines directly **above** `/* That's all, stop editing! Happy publishing. */` (must be above `require_once ABSPATH . 'wp-settings.php';`):
 
 ```php
 define( 'NETODAY_FIREBASE_PROJECT_ID', 'gen-lang-client-0141872699' );
-define( 'NETODAY_FIREBASE_SA_PATH', '/home/u123456789/secure_keys/firebase-service-account.json' );
+define( 'NETODAY_FIREBASE_SA_PATH', '/home/u133227936/secure_keys/firebase-service-account.json' );
 ```
-*(Replace `u123456789` with your actual Hostinger account username shown in File Manager.)*
+*(Replace `u133227936` with your actual Hostinger account username if different.)*
 
-### C. Install & Activate `NEToday App Manager` Plugin
+> **Hostinger `open_basedir` Note:** Plugin v2.1.0 automatically handles Hostinger execute-only parent directories where `realpath()` returns `false`, and detects PHP `open_basedir` restrictions. If the dashboard's **Stage 1** reports an `open_basedir` block (for example, when Hostinger restricts PHP to `/home/u133227936/domains/netoday.in`), either add `/home/u133227936/secure_keys` to `open_basedir` in Hostinger **hPanel → Advanced → PHP Configuration**, OR move `secure_keys` to `/home/u133227936/domains/netoday.in/secure_keys/firebase-service-account.json` (still safely outside `public_html`, permissions `700` on folder / `600` on JSON) and update `NETODAY_FIREBASE_SA_PATH` in `wp-config.php`. Never move the JSON into `public_html` and never use `chmod 777`.
+
+### C. Install or Update `NEToday App Manager` Plugin (v2.2.0)
 1. Compress the `/wordpress-plugin/netoday-app-manager/` directory from this repository into `netoday-app-manager.zip` (ensuring the root folder inside the ZIP is `netoday-app-manager/`).
-2. In WordPress Admin (`https://netoday.in/wp-admin/`), go to **Plugins → Add New → Upload Plugin**.
-3. Upload `netoday-app-manager.zip` and click **Install Now → Activate**.
-4. Open **NEToday App** from the left WordPress Admin menu (`admin.php?page=netoday-app-manager`).
-5. Click **Verify Live Firebase OAuth** in the top-right header:
-   - You MUST see a green confirmation banner: `Connected to Firebase Cloud Messaging HTTP v1 API (Project: gen-lang-client-0141872699). OAuth 2.0 Bearer token verified.`
+2. In WordPress Admin (`https://netoday.in/wp-admin/`), go to **Plugins → Add New → Upload Plugin**, upload `netoday-app-manager.zip`, choose **Replace current with uploaded** (if upgrading), and confirm the plugin is **Active**.
+   - On activation/upgrade, WordPress automatically creates the `wp_netoday_fcm_devices` table and exposes `POST https://netoday.in/wp-json/netoday/v1/devices/register`.
+3. Open **NEToday App** from the left WordPress Admin menu (`admin.php?page=netoday-app-manager`).
+4. Confirm Stages 1–3 automatically show **PASS** (Credentials Detected, JSON Validation, Project ID Verified).
+5. Click **Run 5-Stage Firebase Diagnostics** (or **Verify Connection (No Push Sent)**):
+   - Stages 4 & 5 execute a live Google OAuth 2.0 RS256 exchange and an FCM HTTP v1 `validate_only: true` dry-run against `gen-lang-client-0141872699` without sending any notification to users.
+   - All 5 cards should turn green (**PASS**) with the banner: `All 5 Firebase checks passed for project gen-lang-client-0141872699. FCM HTTP v1 API dry-run verified (no push sent).`
    - Confirm there are zero red configuration errors or yellow webroot warnings.
 
 ---
@@ -84,7 +91,7 @@ define( 'NETODAY_FIREBASE_SA_PATH', '/home/u123456789/secure_keys/firebase-servi
 
 | Topic Key | Display Name | Android Notification Channel | Default Subscribed |
 | :--- | :--- | :--- | :---: |
-| `netoday_all` | NEToday All Updates (General) | `netoday_job_alerts` (HIGH) | **Yes** |
+| `netoday-all-updates` | NEToday All Updates (General) | `netoday_job_alerts` (HIGH) | **Yes** |
 | `tripura_govt_jobs` | Tripura Government Jobs | `netoday_job_alerts` (HIGH) | **Yes** |
 | `northeast_govt_jobs` | Northeast Government Jobs | `netoday_job_alerts` (HIGH) | **Yes** |
 | `all_india_govt_jobs` | All India Government Jobs | `netoday_job_alerts` (HIGH) | **Yes** |
@@ -96,11 +103,16 @@ define( 'NETODAY_FIREBASE_SA_PATH', '/home/u123456789/secure_keys/firebase-servi
 | `scholarships` | Scholarships | `netoday_announcements` (DEFAULT) | Optional |
 | `education_updates` | Education Updates | `netoday_announcements` (DEFAULT) | Optional |
 
+### WordPress Device Registration REST API (`POST /wp-json/netoday/v1/devices/register`)
+- **Headers:** `Content-Type: application/json`, `X-NEToday-App-Id: in.netoday.app` (HTTPS required in production; IP rate-limited; no login required).
+- **Body:** `{ "device_id", "fcm_token", "previous_token", "platform": "android", "app_version", "registered_at", "notifications_enabled", "topics": ["netoday-all-updates", ...] }`
+- **Deduplication:** `UNIQUE(device_id)` + `UNIQUE(fcm_token)` + `previous_token` matching updates the existing row in place on token rotation and preserves the original `registered_at` timestamp.
+
 ### FCM HTTP v1 Payload Contract
 ```json
 {
   "message": {
-    "condition": "'netoday_all' in topics || 'tripura_govt_jobs' in topics",
+    "condition": "'netoday-all-updates' in topics || 'tripura_govt_jobs' in topics",
     "notification": {
       "title": "NEToday – Latest Job Update",
       "body": "TPSC Combined Recruitment 2026 Notification Out"
@@ -148,7 +160,7 @@ define( 'NETODAY_FIREBASE_SA_PATH', '/home/u123456789/secure_keys/firebase-servi
    - Click **Publish**.
 6. **Confirm Automatic Delivery**:
    - Check **NEToday App → Notification Delivery Logs** for a `new_post` row with `OK (200)` and an `fcm_message_id`.
-   - Confirm Android receives **exactly one** notification (even if subscribed to both `netoday_all` and the post's category).
+   - Confirm Android receives **exactly one** notification (even if subscribed to both `netoday-all-updates` and the post's category).
 7. **Test Existing Published Post Update**:
    - First verify that clicking **Update** without changing content does **NOT** send a push.
    - Enable **Published Post Updates** in **NEToday App → Automatic Settings** (or check **"Send push notification on Save / Update"** in the post editor sidebar), edit the post title or content meaningfully, and click **Update**.

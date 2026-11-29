@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 
 object NetworkClient {
     const val BASE_URL = "https://netoday.in/wp-json/wp/v2/"
+    const val NETODAY_PLUGIN_API_BASE_URL = "https://netoday.in/wp-json/netoday/v1/"
     private const val HTTP_CACHE_SIZE_BYTES = 15L * 1024L * 1024L // 15 MB
 
     val json: Json = Json {
@@ -64,5 +65,40 @@ object NetworkClient {
             .addConverterFactory(json.asConverterFactory(contentType))
             .build()
             .create(WordPressApiService::class.java)
+    }
+
+    fun createDeviceRegistrationApi(): DeviceRegistrationApiService {
+        val headerInterceptor = Interceptor { chain ->
+            val req = chain.request().newBuilder()
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json")
+                .header("User-Agent", "NEToday-Android/${BuildConfig.VERSION_NAME}")
+                .header("X-NEToday-App-Id", BuildConfig.APPLICATION_ID)
+                .build()
+            chain.proceed(req)
+        }
+
+        val okHttpBuilder = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .addInterceptor(headerInterceptor)
+
+        if (BuildConfig.DEBUG) {
+            val logging = HttpLoggingInterceptor().apply {
+                // Keep level BASIC so FCM tokens in POST bodies are never dumped to logcat
+                level = HttpLoggingInterceptor.Level.BASIC
+            }
+            okHttpBuilder.addInterceptor(logging)
+        }
+
+        val contentType = "application/json".toMediaType()
+        return Retrofit.Builder()
+            .baseUrl(NETODAY_PLUGIN_API_BASE_URL)
+            .client(okHttpBuilder.build())
+            .addConverterFactory(json.asConverterFactory(contentType))
+            .build()
+            .create(DeviceRegistrationApiService::class.java)
     }
 }

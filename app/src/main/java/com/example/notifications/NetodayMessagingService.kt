@@ -29,20 +29,15 @@ class NetodayMessagingService : FirebaseMessagingService() {
         serviceScope.launch {
             val prefs = app.container.preferencesStore
             val deviceId = prefs.getOrCreateDeviceId()
-            prefs.saveFcmToken(token)
 
+            // Automatically update WordPress backend & FCM topics (including netoday-all-updates) without login
+            app.container.deviceRegistrationRepository.handleNewToken(
+                newToken = token,
+                appVersion = BuildConfig.VERSION_NAME
+            )
+
+            // Also sync refreshed device token to Firestore when user has optionally signed in
             val settings = runCatching { prefs.settingsFlow.first() }.getOrNull()
-            val topicSynced = if (settings != null) {
-                NotificationHelper.syncTopicSubscriptions(
-                    notificationsEnabled = settings.notificationsEnabled,
-                    selectedTopicKeys = settings.notificationTopics
-                )
-            } else {
-                false
-            }
-            prefs.setPendingTopicSync(!topicSynced)
-
-            // Sync refreshed device token to Firestore only when user has optionally signed in
             if (Firebase.auth.currentUser != null && settings != null) {
                 app.container.firestoreUserRepository.registerOrRefreshDeviceToken(
                     deviceId = deviceId,
@@ -100,7 +95,7 @@ class NetodayMessagingService : FirebaseMessagingService() {
         // within a bounded synchronous block so Android never kills background delivery prematurely.
         var historyId: String? = dedupKey
         var shouldDisplay = true
-        var resolvedArticleId: Long? = articleId
+        val resolvedArticleId: Long? = articleId
 
         if (app != null) {
             runBlocking(Dispatchers.IO) {

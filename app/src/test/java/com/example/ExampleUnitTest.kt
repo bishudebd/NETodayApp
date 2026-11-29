@@ -11,12 +11,19 @@ import com.example.data.local.NotificationHistoryEntity
 import com.example.data.local.RecentSearchDao
 import com.example.data.local.RecentSearchEntity
 import com.example.data.repository.ArticleRepository
+import com.example.data.repository.DeviceRegistrationRepository
+import com.example.data.repository.DeviceRegistrationStore
 import com.example.data.repository.NotificationHistoryRepository
 import com.example.domain.model.ArticleContentBlock
+import com.example.domain.model.DeviceRegistrationState
 import com.example.domain.model.NetodayCatalog
 import com.example.domain.model.NotificationTopic
 import com.example.domain.model.RegionFilter
+import com.example.domain.model.UserSettings
 import com.example.domain.parser.HtmlArticleParser
+import com.example.network.DeviceRegistrationApiService
+import com.example.network.DeviceRegistrationRequest
+import com.example.network.DeviceRegistrationResponse
 import com.example.network.WordPressApiService
 import com.example.network.WpCategoryDto
 import com.example.network.WpFeaturedMediaDto
@@ -63,8 +70,17 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun defaultHomeLayoutStyleIsBentoHub() {
+        assertEquals(com.example.domain.model.HomeLayoutStyle.BENTO, UserSettings().homeLayoutStyle)
+        assertEquals(com.example.domain.model.HomeLayoutStyle.BENTO, com.example.domain.model.HomeLayoutStyle.fromKey(null))
+        assertEquals(com.example.domain.model.HomeLayoutStyle.BENTO, com.example.domain.model.HomeLayoutStyle.fromKey("unknown"))
+    }
+
+    @Test
     fun notificationTopicsCoverGeneralFeedAndAllTenCategoriesWithMigration() {
         assertEquals(11, NotificationTopic.entries.size)
+        assertEquals("netoday-all-updates", NotificationTopic.NETODAY_ALL.topicKey)
+        assertEquals("netoday-all-updates", NotificationTopic.GENERAL_TOPIC_KEY)
         assertTrue(NotificationTopic.NETODAY_ALL.topicKey in NotificationTopic.defaultTopicKeys)
         assertTrue(NotificationTopic.TRIPURA_GOVT_JOBS.topicKey in NotificationTopic.defaultTopicKeys)
         assertTrue(NotificationTopic.NORTHEAST_GOVT_JOBS.topicKey in NotificationTopic.defaultTopicKeys)
@@ -73,9 +89,10 @@ class ExampleUnitTest {
         assertTrue(NotificationTopic.RESULTS.topicKey in NotificationTopic.defaultTopicKeys)
 
         val migrated = NotificationTopic.normalizeTopics(
-            setOf("new_govt_jobs", "tripura_jobs", "exam_results", "important_announcements")
+            setOf("netoday_all", "new_govt_jobs", "tripura_jobs", "exam_results", "important_announcements")
         )
-        assertTrue(NotificationTopic.NETODAY_ALL.topicKey in migrated)
+        assertTrue("netoday-all-updates" in migrated)
+        assertFalse("netoday_all" in migrated)
         assertTrue(NotificationTopic.ALL_INDIA_GOVT_JOBS.topicKey in migrated)
         assertTrue(NotificationTopic.TRIPURA_GOVT_JOBS.topicKey in migrated)
         assertTrue(NotificationTopic.RESULTS.topicKey in migrated)
@@ -461,6 +478,86 @@ class ExampleUnitTest {
         assertNull(repo.resolveArticleIdFromUrl("https://evil.com/tpsc-combined/"))
     }
 
+    @Test
+    fun deviceRegistrationRepositoryHandlesRealTokenSyncDeduplicationRotationAndOfflineRetry() = runTest {
+        val fakeApi = FakeDeviceRegistrationApiService()
+        val fakeStore = FakeDeviceRegistrationStore()
+        var currentToken: String? =
+            "cRealFcmTokenAlpha1234567890:APA91bG9qX8vL2mN4pR6tV8wY0zA1bC2dE3fG4hI5jK6lM7nO8pQ9rS0tU1vW2xY3z"
+        var topicSyncCalls = 0
+        var lastSyncedTopics: Set<String> = emptySet()
+        var clockMillis = 1_764_220_800_000L
+
+        val repo = DeviceRegistrationRepository(
+            api = fakeApi,
+            store = fakeStore,
+            enableFcmAutoInit = {},
+            fetchTokenProvider = { currentToken },
+            topicSyncProvider = { _, topics ->
+                topicSyncCalls++
+                lastSyncedTopics = topics
+                true
+            },
+            nowProvider = { clockMillis }
+        )
+
+        // 1. First automatic startup registers real token with WordPress without login & subscribes to netoday-all-updates
+        val initial = repo.registerCurrentDevice(appVersion = "1.0.0")
+        assertTrue(initial.isFullySynced)
+        assertEquals(1, fakeApi.requests.size)
+        val firstReq = fakeApi.requests.single()
+        assertEquals("device_install_123456", firstReq.deviceId)
+        assertEquals(currentToken, firstReq.fcmToken)
+        assertNull(firstReq.previousToken)
+        assertEquals("android", firstReq.platform)
+        assertEquals("1.0.0", firstReq.appVersion)
+        assertEquals(clockMillis, firstReq.registeredAtMillis)
+        assertTrue("netoday-all-updates" in firstReq.topics)
+        assertTrue(NotificationTopic.NETODAY_ALL.topicKey in lastSyncedTopics)
+
+        // 2. Repeat startup with unchanged token/version/topics skips duplicate WordPress POST
+        val repeat = repo.registerCurrentDevice(appVersion = "1.0.0")
+        assertTrue(repeat.isFullySynced)
+        assertEquals(1, fakeApi.requests.size)
+
+        // 3. Firebase onNewToken() rotates token and sends previous_token so WordPress updates in place
+        clockMillis += 60_000L
+        val rotatedToken =
+            "dRealFcmTokenBeta9876543210:APA91bH1kM3pQ5sT7vW9xZ0aB2cD4eF6gH8iJ0kL2mN4oP6qR8sT0uV2wX4yZ6aB8c"
+        val rotated = repo.handleNewToken(newToken = rotatedToken, appVersion = "1.0.1")
+        assertTrue(rotated.isFullySynced)
+        assertEquals(2, fakeApi.requests.size)
+        val secondReq = fakeApi.requests.last()
+        assertEquals(rotatedToken, secondReq.fcmToken)
+        assertEquals(currentToken, secondReq.previousToken)
+        assertEquals("1.0.1", secondReq.appVersion)
+
+        // 4. Offline failure queues pendingWordPressSync and retryPendingSyncIfNeeded replays cleanly when online
+        currentToken =
+            "eRealFcmTokenGamma555555555:APA91bZ9yX7wV5uT3sR1qP9oN7mL5kJ3iH1gF9eD7cB5aZ3yX1wV9uT7sR5qP3oN1m"
+        fakeApi.throwNetworkError = true
+        val offlineResult = repo.registerCurrentDevice(appVersion = "1.0.1")
+        assertTrue(offlineResult.tokenAvailable)
+        assertFalse(offlineResult.wordPressSynced)
+        assertTrue(fakeStore.deviceRegistrationFlow.first().pendingWordPressSync)
+
+        fakeApi.throwNetworkError = false
+        val retried = repo.retryPendingSyncIfNeeded(appVersion = "1.0.1")
+        assertTrue(retried.isFullySynced)
+        assertFalse(fakeStore.deviceRegistrationFlow.first().pendingWordPressSync)
+        assertEquals(3, fakeApi.requests.size)
+        assertEquals(currentToken, fakeApi.requests.last().fcmToken)
+        assertEquals(rotatedToken, fakeApi.requests.last().previousToken)
+
+        // 5. Missing/blank token never registers a fake token with WordPress
+        currentToken = "   "
+        val blankResult = repo.registerCurrentDevice(appVersion = "1.0.1")
+        assertFalse(blankResult.tokenAvailable)
+        assertFalse(blankResult.wordPressSynced)
+        assertEquals(3, fakeApi.requests.size)
+        assertTrue(topicSyncCalls >= 4)
+    }
+
     private class FakeWordPressApiService : WordPressApiService {
         var throwNetworkError = false
         var lastCacheControl: String? = null
@@ -685,6 +782,70 @@ class ExampleUnitTest {
         }
         override suspend fun clearAll() {
             store.value = emptyList()
+        }
+    }
+
+    private class FakeDeviceRegistrationApiService : DeviceRegistrationApiService {
+        var throwNetworkError = false
+        val requests = mutableListOf<DeviceRegistrationRequest>()
+
+        override suspend fun registerDevice(
+            request: DeviceRegistrationRequest,
+            appId: String,
+            cacheControl: String
+        ): Response<DeviceRegistrationResponse> {
+            if (throwNetworkError) throw IOException("Offline")
+            requests += request
+            return Response.success(
+                DeviceRegistrationResponse(
+                    success = true,
+                    action = if (requests.size == 1) "created" else "updated",
+                    deviceId = request.deviceId,
+                    registeredAt = "2026-11-27 12:00:00",
+                    updatedAt = "2026-11-27 12:00:00",
+                    generalTopic = NotificationTopic.GENERAL_TOPIC_KEY
+                )
+            )
+        }
+    }
+
+    private class FakeDeviceRegistrationStore : DeviceRegistrationStore {
+        private val settings = MutableStateFlow(UserSettings())
+        private val registration = MutableStateFlow(
+            DeviceRegistrationState(deviceId = "device_install_123456")
+        )
+
+        override val settingsFlow: Flow<UserSettings> = settings
+        override val deviceRegistrationFlow: Flow<DeviceRegistrationState> = registration
+
+        override suspend fun getOrCreateDeviceId(): String = registration.value.deviceId
+
+        override suspend fun saveFcmToken(token: String, registeredAtMillis: Long) {
+            registration.value = registration.value.copy(
+                fcmToken = token,
+                lastRegisteredAtMillis = registeredAtMillis
+            )
+        }
+
+        override suspend fun markWordPressDeviceSynced(
+            token: String,
+            fingerprint: String,
+            syncedAtMillis: Long
+        ) {
+            registration.value = registration.value.copy(
+                wordPressSyncedToken = token,
+                wordPressSyncedFingerprint = fingerprint,
+                wordPressSyncedAtMillis = syncedAtMillis,
+                pendingWordPressSync = false
+            )
+        }
+
+        override suspend fun setPendingWordPressDeviceSync(pending: Boolean) {
+            registration.value = registration.value.copy(pendingWordPressSync = pending)
+        }
+
+        override suspend fun setPendingTopicSync(pending: Boolean) {
+            registration.value = registration.value.copy(pendingTopicSync = pending)
         }
     }
 }

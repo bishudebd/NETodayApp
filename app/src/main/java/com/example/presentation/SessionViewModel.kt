@@ -148,7 +148,7 @@ class SessionViewModel(
 
     fun refreshDevicePushRegistration() {
         viewModelScope.launch {
-            bookmarkSyncRepository.registerDeviceTokenAndTopics()
+            bookmarkSyncRepository.registerDeviceTokenAndTopics(forceWordPressSync = true)
         }
     }
 

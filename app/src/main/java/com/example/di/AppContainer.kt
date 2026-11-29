@@ -8,6 +8,7 @@ import com.example.data.local.NetodayDatabase
 import com.example.data.preferences.UserPreferencesStore
 import com.example.data.repository.ArticleRepository
 import com.example.data.repository.BookmarkSyncRepository
+import com.example.data.repository.DeviceRegistrationRepository
 import com.example.data.repository.NotificationHistoryRepository
 import com.example.firebase.FirestoreUserRepository
 import com.example.firebase.NetodayAnalytics
@@ -19,6 +20,7 @@ class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
     val wordPressApi = NetworkClient.createWordPressApi(cacheDir = appContext.cacheDir)
+    val deviceRegistrationApi = NetworkClient.createDeviceRegistrationApi()
     val database = NetodayDatabase.getInstance(appContext)
     val preferencesStore = UserPreferencesStore(appContext)
     val analytics = NetodayAnalytics(appContext)
@@ -30,6 +32,11 @@ class AppContainer(context: Context) {
     )
 
     val firestoreUserRepository = FirestoreUserRepository(db = firestoreDb)
+
+    val deviceRegistrationRepository = DeviceRegistrationRepository(
+        api = deviceRegistrationApi,
+        store = preferencesStore
+    )
 
     val articleRepository = ArticleRepository(
         api = wordPressApi,
@@ -46,6 +53,7 @@ class AppContainer(context: Context) {
         articleDao = database.cachedArticleDao(),
         preferencesStore = preferencesStore,
         firestoreRepo = firestoreUserRepository,
-        analytics = analytics
+        analytics = analytics,
+        deviceRegistrationRepository = deviceRegistrationRepository
     )
 }

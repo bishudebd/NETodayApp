@@ -10,7 +10,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class Netoday_Categories {
 
-    public const GENERAL_TOPIC = 'netoday_all';
+    public const GENERAL_TOPIC        = 'netoday-all-updates';
+    public const LEGACY_GENERAL_TOPIC = 'netoday_all';
 
     /**
      * The 10 category-specific Firebase topics subscribed by NEToday Android (NotificationTopic.kt).
@@ -88,10 +89,22 @@ final class Netoday_Categories {
     }
 
     /**
+     * Normalizes a topic key, mapping legacy `netoday_all` cleanly to `netoday-all-updates`.
+     */
+    public static function normalize_topic( string $raw_topic ): string {
+        $key = strtolower( trim( $raw_topic ) );
+        if ( self::LEGACY_GENERAL_TOPIC === $key || self::GENERAL_TOPIC === $key ) {
+            return self::GENERAL_TOPIC;
+        }
+        $clean = sanitize_key( $key );
+        return array_key_exists( $clean, self::category_topics() ) ? $clean : '';
+    }
+
+    /**
      * Returns true if the given key is either the general topic or one of the 10 allowed categories.
      */
     public static function is_valid_topic( string $topic_key ): bool {
-        if ( self::GENERAL_TOPIC === $topic_key ) {
+        if ( self::GENERAL_TOPIC === $topic_key || self::LEGACY_GENERAL_TOPIC === $topic_key ) {
             return true;
         }
         return array_key_exists( $topic_key, self::category_topics() );

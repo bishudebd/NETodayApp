@@ -17,7 +17,16 @@ data class DeviceRegistrationState(
     val deviceId: String = "",
     val fcmToken: String? = null,
     val lastRegisteredAtMillis: Long = 0L,
-    val pendingTopicSync: Boolean = false
+    val pendingTopicSync: Boolean = false,
+    val wordPressSyncedToken: String? = null,
+    val wordPressSyncedAtMillis: Long = 0L,
+    val wordPressSyncedFingerprint: String? = null,
+    val pendingWordPressSync: Boolean = false
 ) {
     val isTokenRegistered: Boolean get() = !fcmToken.isNullOrBlank()
+    val isWordPressSynced: Boolean
+        get() = !fcmToken.isNullOrBlank() &&
+            !wordPressSyncedToken.isNullOrBlank() &&
+            fcmToken == wordPressSyncedToken &&
+            !pendingWordPressSync
 }

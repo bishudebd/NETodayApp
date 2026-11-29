@@ -18,8 +18,7 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.domain.model.NotificationTopic
-import com.google.firebase.Firebase
-import com.google.firebase.messaging.messaging
+import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import java.util.Locale
@@ -93,7 +92,7 @@ object NotificationHelper {
 
     /**
      * Produces a deterministic duplicate-protection key from WordPress event metadata or FCM message ID.
-     * Ensures a device subscribed to both `netoday_all` and a category topic never renders duplicates.
+     * Ensures a device subscribed to both `netoday-all-updates` and a category topic never renders duplicates.
      */
     fun buildDeduplicationKey(
         eventId: String?,
@@ -146,7 +145,7 @@ object NotificationHelper {
 
     fun enableFcmAutoInit() {
         runCatching {
-            Firebase.messaging.isAutoInitEnabled = true
+            FirebaseMessaging.getInstance().isAutoInitEnabled = true
         }.onFailure { err ->
             Log.w(TAG, "FCM auto-init check skipped: ${err.message}")
         }
@@ -175,9 +174,10 @@ object NotificationHelper {
         val safeTitle = title.trim().ifBlank { DEFAULT_NOTIFICATION_TITLE }.take(120)
         val safeBody = body.trim().ifBlank { "Tap to read the latest update on NEToday." }.take(300)
 
+        // Preserve original trusted https://netoday.in/... article URL as the primary Intent data URI
         val uniqueDataUri = when {
-            articleId != null && articleId > 0L -> Uri.parse("https://netoday.in/?p=$articleId")
             safeUrl != null -> Uri.parse(safeUrl)
+            articleId != null && articleId > 0L -> Uri.parse("https://netoday.in/?p=$articleId")
             !categoryKey.isNullOrBlank() -> Uri.parse("https://netoday.in/category/$categoryKey/")
             else -> Uri.parse("https://netoday.in/")
         }
@@ -273,9 +273,13 @@ object NotificationHelper {
         return listOfNotNull(topicTitle, typeTag).joinToString(" • ").takeIf { it.isNotBlank() }
     }
 
+    /**
+     * Generates/retrieves the real FCM registration token using FirebaseMessaging.getInstance().token.
+     * Never returns a sample, demo, hardcoded, or fallback token.
+     */
     suspend fun fetchCurrentFcmToken(): String? {
         return try {
-            Firebase.messaging.token.await()?.trim()?.takeIf { it.isNotBlank() }
+            FirebaseMessaging.getInstance().token.await()?.trim()?.takeIf { it.isNotBlank() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -285,16 +289,16 @@ object NotificationHelper {
     }
 
     /**
-     * Synchronizes FCM topic subscriptions for ALL devices (no sign-in required for public alerts).
-     * Returns true if every topic operation succeeded, or false if offline/deferred so callers
-     * can keep a pending sync flag and replay when connectivity returns.
+     * Synchronizes FCM topic subscriptions for ALL devices (no sign-in required for public alerts),
+     * including the canonical general public topic (`netoday-all-updates`) and selected categories.
+     * Also unsubscribes legacy `netoday_all` to prevent duplicate alerts after upgrade.
      */
     suspend fun syncTopicSubscriptions(
         notificationsEnabled: Boolean,
         selectedTopicKeys: Set<String>
     ): Boolean {
         val messaging = try {
-            Firebase.messaging
+            FirebaseMessaging.getInstance()
         } catch (e: Exception) {
             Log.w(TAG, "FCM not initialized yet: ${e.message}")
             return false
@@ -302,6 +306,15 @@ object NotificationHelper {
 
         val normalizedSelected = NotificationTopic.normalizeTopics(selectedTopicKeys)
         var allSucceeded = true
+
+        try {
+            messaging.unsubscribeFromTopic(NotificationTopic.LEGACY_GENERAL_TOPIC_KEY).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Non-fatal legacy cleanup
+        }
+
         for (topic in NotificationTopic.entries) {
             val shouldSubscribe = notificationsEnabled && topic.topicKey in normalizedSelected
             try {

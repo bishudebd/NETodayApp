@@ -579,7 +579,7 @@ class ArticleRepository(
 
     suspend fun resolveArticleIdFromUrl(url: String): Long? {
         val cleanedUrl = DeepLinkParser.sanitizeTrustedNetodayUrl(url) ?: return null
-        val slug = cleanedUrl.trimEnd('/').substringAfterLast('/').substringBefore('?')
+        val slug = cleanedUrl.substringBefore('#').substringBefore('?').trimEnd('/').substringAfterLast('/')
         if (slug.isBlank()) return null
         return try {
             val resp = api.getPostBySlug(

@@ -258,3 +258,130 @@
 .text-err {
     color: #b91c1c !important;
 }
+
+/* 5-Stage Firebase Connection Status & Live Diagnostics Panel */
+.netoday-diag-card {
+    margin-bottom: 18px;
+}
+
+.netoday-diag-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.netoday-diag-header h2 {
+    margin: 0 0 4px;
+    padding: 0;
+    border: 0;
+}
+
+.netoday-diag-meta {
+    margin: 0;
+    font-size: 12px;
+    color: #475569;
+}
+
+.netoday-stages-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+}
+
+@media (max-width: 1200px) {
+    .netoday-stages-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .netoday-stages-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.netoday-stage-item {
+    background: #f8fafc;
+    border: 1px solid #dbe4f0;
+    border-top: 3px solid #94a3b8;
+    border-radius: 10px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.netoday-stage-item.is-pass {
+    border-top-color: #16a34a;
+    background: #f0fdf4;
+}
+
+.netoday-stage-item.is-fail {
+    border-top-color: #dc2626;
+    background: #fef2f2;
+}
+
+.netoday-stage-item.is-pending {
+    border-top-color: #2563eb;
+    background: #eff6ff;
+}
+
+.netoday-stage-item.is-blocked {
+    border-top-color: #94a3b8;
+    background: #f8fafc;
+}
+
+.netoday-stage-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.netoday-stage-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.netoday-stage-badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.netoday-stage-badge.is-pass {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.netoday-stage-badge.is-fail {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.netoday-stage-badge.is-pending {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
+.netoday-stage-badge.is-blocked {
+    background: #e2e8f0;
+    color: #475569;
+}
+
+.netoday-stage-msg {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: #334155;
+    word-break: break-word;
+}
+

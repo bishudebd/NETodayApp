@@ -61,53 +61,139 @@
         var testTarget = byId('test_target_mode');
         var testTokenRow = byId('test_token_row');
         var testCategoryRow = byId('test_category_row');
+        var testTokenInput = byId('test_device_token');
+        var testPushCard = byId('netoday-test-push-card');
+
+        function syncTestFields() {
+            if (!testTarget || !testTokenRow || !testCategoryRow) return;
+            testTokenRow.style.display = testTarget.value === 'token' ? 'block' : 'none';
+            testCategoryRow.style.display = testTarget.value === 'category_only' ? 'block' : 'none';
+        }
+
         if (testTarget && testTokenRow && testCategoryRow) {
-            function syncTestFields() {
-                testTokenRow.style.display = testTarget.value === 'token' ? 'block' : 'none';
-                testCategoryRow.style.display = testTarget.value === 'category_only' ? 'block' : 'none';
-            }
             testTarget.addEventListener('change', syncTestFields);
             syncTestFields();
         }
 
-        // Live Firebase OAuth 2.0 connection verification via AJAX
-        var testConnBtn = byId('netoday-test-conn-btn');
+        // One-click "Use for Test Push" from Registered Android Devices table
+        var useTokenButtons = document.querySelectorAll('.js-netoday-use-device-token');
+        if (useTokenButtons.length > 0 && testTarget && testTokenInput) {
+            useTokenButtons.forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var token = btn.getAttribute('data-fcm-token') || '';
+                    if (!token) return;
+                    testTarget.value = 'token';
+                    testTokenInput.value = token;
+                    syncTestFields();
+                    if (testPushCard && typeof testPushCard.scrollIntoView === 'function') {
+                        testPushCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                    testTokenInput.focus();
+                });
+            });
+        }
+
+        // Live 5-Stage Firebase Connection Diagnostics via AJAX (validate_only: true — zero notifications sent)
+        var diagButtons = document.querySelectorAll('.js-netoday-run-diagnostics');
         var connResult = byId('netoday-conn-result');
-        if (testConnBtn && connResult && window.NetodayAppManager) {
-            testConnBtn.addEventListener('click', function () {
-                testConnBtn.disabled = true;
-                var originalLabel = testConnBtn.textContent;
-                testConnBtn.textContent = 'Verifying OAuth 2.0…';
+        var headerBadge = byId('netoday-header-status-badge');
+        var diagTimestamp = byId('netoday-diag-timestamp');
 
-                var formData = new FormData();
-                formData.append('action', 'netoday_am_test_connection');
-                formData.append('nonce', window.NetodayAppManager.testNonce);
+        function statusLabel(status) {
+            if (status === 'pass') return 'PASS';
+            if (status === 'fail') return 'FAILED';
+            if (status === 'blocked') return 'BLOCKED';
+            return 'PENDING CHECK';
+        }
 
-                fetch(window.NetodayAppManager.ajaxUrl, {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    body: formData
-                })
-                    .then(function (resp) { return resp.json(); })
-                    .then(function (payload) {
+        function updateStagesUI(stages) {
+            if (!stages || typeof stages !== 'object') return;
+            Object.keys(stages).forEach(function (key) {
+                var item = document.querySelector('.netoday-stage-item[data-stage-key="' + key + '"]');
+                if (!item) return;
+                var info = stages[key] || {};
+                var st = info.status || 'pending';
+                item.className = 'netoday-stage-item is-' + st;
+
+                var badge = item.querySelector('.netoday-stage-badge');
+                if (badge) {
+                    badge.className = 'netoday-stage-badge is-' + st;
+                    badge.textContent = statusLabel(st);
+                }
+
+                var msg = item.querySelector('.netoday-stage-msg');
+                if (msg) {
+                    msg.textContent = info.message || '';
+                }
+            });
+        }
+
+        function runDiagnostics() {
+            if (!window.NetodayAppManager) return;
+
+            var originals = [];
+            diagButtons.forEach(function (btn, idx) {
+                originals[idx] = btn.textContent;
+                btn.disabled = true;
+                btn.textContent = 'Running 5-Stage Check…';
+            });
+
+            var formData = new FormData();
+            formData.append('action', 'netoday_am_test_connection');
+            formData.append('nonce', window.NetodayAppManager.testNonce);
+
+            fetch(window.NetodayAppManager.ajaxUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                body: formData
+            })
+                .then(function (resp) { return resp.json(); })
+                .then(function (payload) {
+                    var data = (payload && payload.data) || {};
+                    if (data.stages) {
+                        updateStagesUI(data.stages);
+                    }
+                    if (diagTimestamp && data.checked_at) {
+                        diagTimestamp.textContent = ' • Last checked: ' + data.checked_at;
+                    }
+                    if (connResult) {
                         connResult.style.display = 'block';
                         if (payload && payload.success) {
                             connResult.className = 'netoday-inline-notice is-ok';
-                            connResult.textContent = (payload.data && payload.data.message) || 'Firebase connection verified.';
+                            connResult.textContent = data.message || 'All 5 Firebase connection checks passed.';
                         } else {
                             connResult.className = 'netoday-inline-notice is-err';
-                            connResult.textContent = (payload && payload.data && payload.data.message) || 'Firebase OAuth verification failed.';
+                            connResult.textContent = data.message || 'Firebase connection diagnostics failed.';
                         }
-                    })
-                    .catch(function (err) {
+                    }
+                    if (headerBadge) {
+                        if (payload && payload.success) {
+                            headerBadge.className = 'netoday-badge netoday-badge-ok';
+                            headerBadge.textContent = 'Firebase Connected (5/5)';
+                        } else {
+                            headerBadge.className = 'netoday-badge netoday-badge-err';
+                            headerBadge.textContent = 'Firebase Action Required';
+                        }
+                    }
+                })
+                .catch(function (err) {
+                    if (connResult) {
                         connResult.style.display = 'block';
                         connResult.className = 'netoday-inline-notice is-err';
-                        connResult.textContent = 'Connection test request failed: ' + err.message;
-                    })
-                    .finally(function () {
-                        testConnBtn.disabled = false;
-                        testConnBtn.textContent = originalLabel;
+                        connResult.textContent = 'Diagnostics request failed: ' + err.message;
+                    }
+                })
+                .finally(function () {
+                    diagButtons.forEach(function (btn, idx) {
+                        btn.disabled = false;
+                        btn.textContent = originals[idx];
                     });
+                });
+        }
+
+        if (diagButtons.length > 0 && window.NetodayAppManager) {
+            diagButtons.forEach(function (btn) {
+                btn.addEventListener('click', runDiagnostics);
             });
         }
 

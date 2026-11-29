@@ -80,7 +80,7 @@ final class Netoday_Admin {
             wp_send_json_error( array( 'message' => 'Insufficient permissions.' ), 403 );
         }
 
-        $result = Netoday_FCM_Client::test_connection();
+        $result = Netoday_FCM_Client::run_full_diagnostics();
         if ( ! empty( $result['connected'] ) ) {
             wp_send_json_success( $result );
         } else {
@@ -97,10 +97,10 @@ final class Netoday_Admin {
         $current = Netoday_App_Manager::get_settings();
 
         $project_id = isset( $_POST['firebase_project_id'] )
-            ? sanitize_text_field( wp_unslash( $_POST['firebase_project_id'] ) )
+            ? Netoday_App_Manager::normalize_config_string( sanitize_text_field( wp_unslash( $_POST['firebase_project_id'] ) ) )
             : $current['firebase_project_id'];
         $sa_path = isset( $_POST['service_account_path'] )
-            ? trim( sanitize_text_field( wp_unslash( $_POST['service_account_path'] ) ) )
+            ? Netoday_App_Manager::normalize_filesystem_path( sanitize_text_field( wp_unslash( $_POST['service_account_path'] ) ) )
             : $current['service_account_path'];
 
         $default_title = isset( $_POST['default_title'] )
@@ -147,7 +147,7 @@ final class Netoday_Admin {
         );
 
         update_option( NETODAY_AM_OPTION_KEY, $updated, false );
-        delete_transient( 'netoday_am_fcm_oauth_token_v2' );
+        Netoday_FCM_Client::clear_token_cache();
 
         self::redirect_with_notice( 'success', 'NEToday App Manager settings saved.' );
     }
@@ -159,7 +159,7 @@ final class Netoday_Admin {
         check_admin_referer( 'netoday_am_send_test_action', 'netoday_am_test_nonce' );
 
         $target_mode  = isset( $_POST['test_target_mode'] ) ? sanitize_key( wp_unslash( $_POST['test_target_mode'] ) ) : 'general_only';
-        $category     = isset( $_POST['test_category'] ) ? sanitize_key( wp_unslash( $_POST['test_category'] ) ) : Netoday_Categories::GENERAL_TOPIC;
+        $category     = isset( $_POST['test_category'] ) ? Netoday_Categories::normalize_topic( (string) wp_unslash( $_POST['test_category'] ) ) : Netoday_Categories::GENERAL_TOPIC;
         $device_token = isset( $_POST['test_device_token'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['test_device_token'] ) ) ) : '';
         $post_id      = absint( $_POST['test_post_id'] ?? 0 );
 
@@ -216,7 +216,7 @@ final class Netoday_Admin {
 
         $title        = isset( $_POST['manual_title'] ) ? mb_substr( trim( sanitize_text_field( wp_unslash( $_POST['manual_title'] ) ) ), 0, 120 ) : NETODAY_AM_DEFAULT_TITLE;
         $body         = isset( $_POST['manual_body'] ) ? mb_substr( trim( sanitize_textarea_field( wp_unslash( $_POST['manual_body'] ) ) ), 0, 240 ) : '';
-        $category     = isset( $_POST['manual_category'] ) ? sanitize_key( wp_unslash( $_POST['manual_category'] ) ) : Netoday_Categories::GENERAL_TOPIC;
+        $category     = isset( $_POST['manual_category'] ) ? Netoday_Categories::normalize_topic( (string) wp_unslash( $_POST['manual_category'] ) ) : Netoday_Categories::GENERAL_TOPIC;
         $target_mode  = isset( $_POST['manual_target_mode'] ) ? sanitize_key( wp_unslash( $_POST['manual_target_mode'] ) ) : 'general_and_category';
         $device_token = isset( $_POST['manual_device_token'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['manual_device_token'] ) ) ) : '';
         $post_id      = absint( $_POST['manual_post_id'] ?? 0 );
@@ -302,11 +302,14 @@ final class Netoday_Admin {
             return;
         }
 
-        $settings      = Netoday_App_Manager::get_settings();
-        $config_status = Netoday_FCM_Client::inspect_configuration();
-        $stats         = Netoday_Logger::get_summary_stats();
-        $status_filter = isset( $_GET['log_status'] ) ? sanitize_key( wp_unslash( $_GET['log_status'] ) ) : 'all';
-        $logs          = Netoday_Logger::get_logs( 40, 0, $status_filter );
+        $settings       = Netoday_App_Manager::get_settings();
+        $config_status  = Netoday_FCM_Client::inspect_configuration();
+        $stats          = Netoday_Logger::get_summary_stats();
+        $active_devices = Netoday_Device_Registry::get_active_count();
+        $total_devices  = Netoday_Device_Registry::get_total_count();
+        $recent_devices = Netoday_Device_Registry::get_recent_devices( 20 );
+        $status_filter  = isset( $_GET['log_status'] ) ? sanitize_key( wp_unslash( $_GET['log_status'] ) ) : 'all';
+        $logs           = Netoday_Logger::get_logs( 40, 0, $status_filter );
 
         $flash_key = 'netoday_am_flash_' . get_current_user_id();
         $flash     = get_transient( $flash_key );
@@ -331,11 +334,11 @@ final class Netoday_Admin {
                     <p class="subtitle">Firebase Cloud Messaging (HTTP v1) Push Notification Control Center for <code>in.netoday.app</code></p>
                 </div>
                 <div class="netoday-am-header-badges">
-                    <span class="netoday-badge <?php echo $config_status['ready'] ? 'netoday-badge-ok' : 'netoday-badge-err'; ?>">
-                        <?php echo $config_status['ready'] ? 'Firebase Config Ready' : 'Firebase Action Required'; ?>
+                    <span id="netoday-header-status-badge" class="netoday-badge <?php echo $config_status['ready'] ? 'netoday-badge-ok' : 'netoday-badge-err'; ?>">
+                        <?php echo $config_status['ready'] ? 'Local Credentials Ready' : 'Firebase Action Required'; ?>
                     </span>
-                    <button type="button" id="netoday-test-conn-btn" class="button button-primary">
-                        Verify Live Firebase OAuth
+                    <button type="button" id="netoday-test-conn-btn" class="button button-primary js-netoday-run-diagnostics">
+                        Run 5-Stage Firebase Diagnostics
                     </button>
                 </div>
             </div>
@@ -355,6 +358,54 @@ final class Netoday_Admin {
                 <div class="notice notice-warning"><p><strong>Security Warning:</strong> <?php echo esc_html( $warning ); ?></p></div>
             <?php endforeach; ?>
 
+            <!-- 5-Stage Firebase Connection Status & Live Dry-Run Diagnostics -->
+            <div class="netoday-card netoday-diag-card">
+                <div class="netoday-diag-header">
+                    <div>
+                        <h2>Firebase Connection Status &amp; 5-Stage Diagnostics</h2>
+                        <p class="netoday-diag-meta">
+                            Project source: <strong><?php echo esc_html( (string) ( $config_status['project_source'] ?? 'missing' ) ); ?></strong>
+                            &bull; Credentials source: <strong><?php echo esc_html( (string) $config_status['sa_source'] ); ?></strong>
+                            &bull; PHP OpenSSL: <strong><?php echo ! empty( $config_status['openssl_ok'] ) ? 'Enabled' : 'Missing'; ?></strong>
+                            &bull; <code>open_basedir</code>: <strong><?php echo ! empty( $config_status['open_basedir_active'] ) ? 'Active' : 'Unrestricted'; ?></strong>
+                            <span id="netoday-diag-timestamp"></span>
+                        </p>
+                    </div>
+                    <button type="button" id="netoday-diag-btn" class="button button-secondary js-netoday-run-diagnostics">
+                        Verify Connection (No Push Sent)
+                    </button>
+                </div>
+
+                <div class="netoday-stages-grid" id="netoday-stages-grid">
+                    <?php
+                    $stage_order = array(
+                        'credentials_detected' => '1. Credentials Detected',
+                        'json_validated'       => '2. JSON Validation',
+                        'project_verified'     => '3. Project ID Verified',
+                        'oauth_authenticated'  => '4. OAuth 2.0 Auth',
+                        'fcm_api_connected'    => '5. FCM HTTP v1 API',
+                    );
+                    $stages_data = is_array( $config_status['stages'] ?? null ) ? $config_status['stages'] : array();
+                    foreach ( $stage_order as $stage_key => $stage_heading ) :
+                        $stage   = $stages_data[ $stage_key ] ?? array(
+                            'status'  => 'pending',
+                            'message' => 'Not evaluated yet.',
+                        );
+                        $st      = (string) ( $stage['status'] ?? 'pending' );
+                        $st_msg  = (string) ( $stage['message'] ?? '' );
+                        $st_text = 'pass' === $st ? 'PASS' : ( 'fail' === $st ? 'FAILED' : ( 'blocked' === $st ? 'BLOCKED' : 'PENDING CHECK' ) );
+                        ?>
+                        <div class="netoday-stage-item is-<?php echo esc_attr( $st ); ?>" data-stage-key="<?php echo esc_attr( $stage_key ); ?>">
+                            <div class="netoday-stage-top">
+                                <span class="netoday-stage-title"><?php echo esc_html( $stage_heading ); ?></span>
+                                <span class="netoday-stage-badge is-<?php echo esc_attr( $st ); ?>"><?php echo esc_html( $st_text ); ?></span>
+                            </div>
+                            <p class="netoday-stage-msg"><?php echo esc_html( $st_msg ); ?></p>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
             <!-- KPI Summary Row -->
             <div class="netoday-kpi-grid">
                 <div class="netoday-kpi-card">
@@ -370,6 +421,11 @@ final class Netoday_Admin {
                     <span class="kpi-sub">
                         <?php echo ! empty( $stats['last_success']->fcm_message_id ) ? esc_html( basename( (string) $stats['last_success']->fcm_message_id ) ) : 'Send a test push to verify'; ?>
                     </span>
+                </div>
+                <div class="netoday-kpi-card">
+                    <span class="kpi-label">Registered Android Devices</span>
+                    <strong class="kpi-value"><?php echo (int) $active_devices; ?> Active</strong>
+                    <span class="kpi-sub">Total stored: <?php echo (int) $total_devices; ?> &bull; Topic: <code><?php echo esc_html( Netoday_Categories::GENERAL_TOPIC ); ?></code></span>
                 </div>
                 <div class="netoday-kpi-card">
                     <span class="kpi-label">Deliveries Logged</span>
@@ -444,8 +500,8 @@ final class Netoday_Admin {
                                 <th scope="row"><label for="audience_mode">Audience Targeting Mode</label></th>
                                 <td>
                                     <select id="audience_mode" name="audience_mode">
-                                        <option value="general_and_category" <?php selected( $settings['audience_mode'], 'general_and_category' ); ?>>General (netoday_all) + Category Topic via FCM Condition (Zero Duplicates — Recommended)</option>
-                                        <option value="general_only" <?php selected( $settings['audience_mode'], 'general_only' ); ?>>General Topic Only (netoday_all)</option>
+                                        <option value="general_and_category" <?php selected( $settings['audience_mode'], 'general_and_category' ); ?>>General (netoday-all-updates) + Category Topic via FCM Condition (Zero Duplicates — Recommended)</option>
+                                        <option value="general_only" <?php selected( $settings['audience_mode'], 'general_only' ); ?>>General Topic Only (netoday-all-updates)</option>
                                         <option value="category_only" <?php selected( $settings['audience_mode'], 'category_only' ); ?>>Specific Category Topic Only</option>
                                     </select>
                                 </td>
@@ -593,7 +649,7 @@ final class Netoday_Admin {
                                     <label for="manual_target_mode"><strong>Audience Delivery</strong></label><br />
                                     <select id="manual_target_mode" name="manual_target_mode" class="widefat">
                                         <option value="general_and_category">General + Category (Condition)</option>
-                                        <option value="general_only">General Topic (netoday_all)</option>
+                                        <option value="general_only">General Topic (netoday-all-updates)</option>
                                         <option value="category_only">Selected Category Only</option>
                                         <option value="token">Single Device FCM Token</option>
                                     </select>
@@ -619,7 +675,7 @@ final class Netoday_Admin {
                     </div>
 
                     <!-- Quick Test Notification Tool -->
-                    <div class="netoday-card">
+                    <div class="netoday-card" id="netoday-test-push-card">
                         <h2>Send Test Notification</h2>
                         <p class="description">Send a live FCM HTTP v1 test push to verify your Android device receives it in both foreground &amp; background and deep-links cleanly.</p>
                         <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
@@ -630,7 +686,7 @@ final class Netoday_Admin {
                                 <label for="test_target_mode"><strong>Test Target</strong></label><br />
                                 <select id="test_target_mode" name="test_target_mode" class="widefat">
                                     <option value="token">Single Android Device Token (Recommended for Safe Testing)</option>
-                                    <option value="general_only">General Public Topic (netoday_all)</option>
+                                    <option value="general_only">General Public Topic (netoday-all-updates)</option>
                                     <option value="category_only">Specific Category Topic</option>
                                 </select>
                             </p>
@@ -669,6 +725,77 @@ final class Netoday_Admin {
                         </form>
                     </div>
                 </div>
+            </div>
+
+            <!-- Registered Android Devices -->
+            <div class="netoday-card netoday-logs-card">
+                <div class="netoday-logs-header">
+                    <div>
+                        <h2>Registered Android Devices (<?php echo (int) $active_devices; ?> Active / <?php echo (int) $total_devices; ?> Total)</h2>
+                        <p class="description" style="margin:4px 0 0;">
+                            Automatic registration endpoint: <code>POST <?php echo esc_html( rest_url( 'netoday/v1/devices/register' ) ); ?></code>
+                            &bull; General public topic: <code><?php echo esc_html( Netoday_Categories::GENERAL_TOPIC ); ?></code>
+                        </p>
+                    </div>
+                </div>
+
+                <?php if ( empty( $recent_devices ) ) : ?>
+                    <p class="description">No Android devices have registered yet. Open the NEToday Android app to automatically register its real FCM token without requiring login.</p>
+                <?php else : ?>
+                    <div class="netoday-table-scroll">
+                        <table class="widefat striped">
+                            <thead>
+                                <tr>
+                                    <th>Device ID</th>
+                                    <th>Platform</th>
+                                    <th>App Version</th>
+                                    <th>FCM Token Preview</th>
+                                    <th>Registered At (UTC)</th>
+                                    <th>Updated At (UTC)</th>
+                                    <th>Status</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ( $recent_devices as $dev ) : ?>
+                                    <?php
+                                    $dev_token   = (string) $dev->fcm_token;
+                                    $dev_preview = strlen( $dev_token ) > 26
+                                        ? substr( $dev_token, 0, 16 ) . '…' . substr( $dev_token, -8 )
+                                        : $dev_token;
+                                    $dev_active  = ! empty( $dev->is_active );
+                                    ?>
+                                    <tr>
+                                        <td><code><?php echo esc_html( (string) $dev->device_id ); ?></code></td>
+                                        <td><span class="netoday-pill"><?php echo esc_html( strtoupper( (string) $dev->platform ) ); ?></span></td>
+                                        <td><?php echo esc_html( (string) $dev->app_version ); ?></td>
+                                        <td><code><?php echo esc_html( $dev_preview ); ?></code></td>
+                                        <td><code><?php echo esc_html( (string) $dev->registered_at ); ?></code></td>
+                                        <td><code><?php echo esc_html( (string) $dev->updated_at ); ?></code></td>
+                                        <td>
+                                            <span class="netoday-badge <?php echo $dev_active ? 'netoday-badge-ok' : 'netoday-badge-err'; ?>">
+                                                <?php echo $dev_active ? 'Active' : 'Inactive'; ?>
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <?php if ( $dev_active ) : ?>
+                                                <button
+                                                    type="button"
+                                                    class="button button-small js-netoday-use-device-token"
+                                                    data-fcm-token="<?php echo esc_attr( $dev_token ); ?>"
+                                                >
+                                                    Use for Test Push
+                                                </button>
+                                            <?php else : ?>
+                                                <span class="description">Unregistered</span>
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
             </div>
 
             <!-- Notification Delivery Logs -->

@@ -453,8 +453,7 @@ fun NetodayAppRoot(
                                 onSignOut = { sessionViewModel.signOutSafely(context) },
                                 onToggleDarkMode = { sessionViewModel.setDarkMode(it) },
                                 onToggleNotifications = { sessionViewModel.setNotificationsEnabled(it) },
-                                onToggleNotificationTopic = { sessionViewModel.toggleNotificationTopic(it) },
-                                onTogglePreferredCategory = { sessionViewModel.togglePreferredCategory(it) }
+                                onToggleNotificationTopic = { sessionViewModel.toggleNotificationTopic(it) }
                             )
                         }
 

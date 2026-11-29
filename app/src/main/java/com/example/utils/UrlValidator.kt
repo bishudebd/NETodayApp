@@ -125,6 +125,39 @@ object UrlValidator {
         }
     }
 
+    /**
+     * Opens a validated URL in an external browser while explicitly excluding this app's own
+     * package so fallback navigation for `netoday.in` URLs can never loop back into MainActivity.
+     */
+    fun openInExternalBrowser(context: Context, rawUrl: String?): Boolean {
+        val safeUrl = sanitizeUrl(rawUrl) ?: return false
+        val uri = Uri.parse(safeUrl)
+        val probeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        val browserPackage = try {
+            context.packageManager
+                .queryIntentActivities(probeIntent, 0)
+                .mapNotNull { it.activityInfo?.packageName }
+                .firstOrNull { it != context.packageName }
+        } catch (_: Exception) {
+            null
+        }
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (!browserPackage.isNullOrBlank()) {
+                    setPackage(browserPackage)
+                }
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun shareArticle(context: Context, title: String, url: String) {
         val safeUrl = sanitizeUrl(url) ?: "https://netoday.in/"
         val shareText = "$title\n\nRead full details on NEToday:\n$safeUrl"

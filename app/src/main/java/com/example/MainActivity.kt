@@ -32,6 +32,7 @@ import com.example.notifications.NotificationHelper
 import com.example.presentation.SessionViewModel
 import com.example.ui.components.NetodaySplashOverlay
 import com.example.ui.theme.NetodayTheme
+import com.example.utils.UrlValidator
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -255,6 +256,9 @@ class MainActivity : ComponentActivity() {
                     val resolvedId = appContainer.articleRepository.resolveArticleIdFromUrl(deepLink.url)
                     if (resolvedId != null && resolvedId > 0L) {
                         pendingDeepLinkArticleId = resolvedId
+                    } else {
+                        // Fallback for non-post trusted https://netoday.in/... pages: open original URL in external browser
+                        UrlValidator.openInExternalBrowser(this@MainActivity, deepLink.url)
                     }
                 }
             }

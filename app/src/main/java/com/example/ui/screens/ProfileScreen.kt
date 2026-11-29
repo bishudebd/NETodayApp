@@ -11,8 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,7 +41,6 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.ViewQuilt
 import androidx.compose.material3.AlertDialog
@@ -53,8 +50,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -93,7 +88,6 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.domain.model.DeviceRegistrationState
 import com.example.domain.model.HomeLayoutStyle
-import com.example.domain.model.NetodayCatalog
 import com.example.domain.model.NotificationTopic
 import com.example.domain.model.SignedInUser
 import com.example.domain.model.UserSettings
@@ -101,13 +95,11 @@ import com.example.firebase.GoogleAuthManager
 import com.example.firebase.GoogleSignInOutcome
 import com.example.notifications.NotificationHelper
 import com.example.presentation.CloudSyncStatus
-import com.example.ui.components.categoryColorsFor
 import com.example.ui.theme.VerifiedEmerald
 import com.example.ui.theme.VerifiedEmeraldSoft
 import com.example.utils.UrlValidator
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(
     signedInUser: SignedInUser?,
@@ -115,7 +107,6 @@ fun ProfileScreen(
     onToggleDarkMode: (Boolean) -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
     onToggleNotificationTopic: (String) -> Unit,
-    onTogglePreferredCategory: (String) -> Unit,
     modifier: Modifier = Modifier,
     cloudSyncStatus: CloudSyncStatus = CloudSyncStatus.Guest,
     onRetryCloudSync: () -> Unit = {},
@@ -801,7 +792,7 @@ fun ProfileScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.PhonelinkSetup,
                                             contentDescription = null,
-                                            tint = if (deviceRegistrationState.isTokenRegistered && !deviceRegistrationState.pendingTopicSync) {
+                                            tint = if (deviceRegistrationState.isWordPressSynced && !deviceRegistrationState.pendingTopicSync) {
                                                 MaterialTheme.colorScheme.secondary
                                             } else {
                                                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -812,15 +803,19 @@ fun ProfileScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = when {
-                                                    deviceRegistrationState.pendingTopicSync -> "Alert sync queued (will retry online)"
-                                                    deviceRegistrationState.isTokenRegistered -> "Device registered for public alerts"
+                                                    deviceRegistrationState.pendingTopicSync || deviceRegistrationState.pendingWordPressSync ->
+                                                        "Alert sync queued (will retry online)"
+                                                    deviceRegistrationState.isWordPressSynced ->
+                                                        "Device registered & synced with NEToday"
+                                                    deviceRegistrationState.isTokenRegistered ->
+                                                        "Device registered for public alerts"
                                                     else -> "Registering device for push alerts…"
                                                 },
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             Text(
-                                                text = "No sign-in required for NEToday public job & exam notifications",
+                                                text = "Automatic registration on netoday-all-updates — no login required",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -929,86 +924,6 @@ fun ProfileScreen(
                                         contentDescription = "Open notification history",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Preferred Job Categories
-            item(key = "preferred_categories_card") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProfileSectionKicker("PREFERRED JOB DESKS")
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Tune,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = "Preferred Job Categories",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Personalize your career desks across devices",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                NetodayCatalog.jobCategories.forEach { cat ->
-                                    val selected = cat.key in userSettings.preferredCategories
-                                    val (catBg, catInk) = categoryColorsFor(cat.key)
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = { onTogglePreferredCategory(cat.key) },
-                                        label = {
-                                            Text(
-                                                text = cat.shortTitle,
-                                                style = MaterialTheme.typography.labelLarge
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                            labelColor = MaterialTheme.colorScheme.onSurface,
-                                            selectedContainerColor = catBg,
-                                            selectedLabelColor = catInk
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            enabled = true,
-                                            selected = selected,
-                                            borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                            selectedBorderColor = catInk.copy(alpha = 0.45f)
-                                        ),
-                                        modifier = Modifier.testTag("pref_cat_${cat.key}")
                                     )
                                 }
                             }

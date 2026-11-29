@@ -75,7 +75,7 @@ fun HomeScreen(
     onArticleClick: (Long) -> Unit,
     onCategoryClick: (String) -> Unit,
     modifier: Modifier = Modifier,
-    homeLayoutStyle: HomeLayoutStyle = HomeLayoutStyle.MINIMAL
+    homeLayoutStyle: HomeLayoutStyle = HomeLayoutStyle.BENTO
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val bookmarkedIds by viewModel.bookmarkedIds.collectAsStateWithLifecycle()

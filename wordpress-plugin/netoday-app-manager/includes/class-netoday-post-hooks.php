@@ -345,7 +345,7 @@ final class Netoday_Post_Hooks {
         }
 
         // Resolve target category topic
-        $meta_category = (string) get_post_meta( $post->ID, self::META_CATEGORY, true );
+        $meta_category = Netoday_Categories::normalize_topic( (string) get_post_meta( $post->ID, self::META_CATEGORY, true ) );
         $fallback_cat  = (string) ( $settings['default_category'] ?? 'all_india_govt_jobs' );
         $category      = ( '' !== $meta_category && Netoday_Categories::is_valid_topic( $meta_category ) )
             ? $meta_category
