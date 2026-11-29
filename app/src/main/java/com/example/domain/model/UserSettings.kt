@@ -17,7 +17,7 @@ enum class HomeLayoutStyle(
 
 data class UserSettings(
     val darkMode: Boolean = false,
-    val notificationsEnabled: Boolean = true,
+    val notificationsEnabled: Boolean = false,
     val preferredCategories: Set<String> = setOf("tripura-govt-jobs", "central-govt-jobs"),
     val notificationTopics: Set<String> = NotificationTopic.defaultTopicKeys,
     val homeLayoutStyle: HomeLayoutStyle = HomeLayoutStyle.BENTO

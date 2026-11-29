@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.ViewQuilt
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
@@ -42,7 +43,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Verified
-import androidx.compose.material.icons.rounded.ViewQuilt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -154,6 +154,7 @@ fun ProfileScreen(
         if (granted) {
             permissionDeniedNote = false
             onToggleNotifications(true)
+            onRefreshPushRegistration()
         } else {
             permissionDeniedNote = true
             onToggleNotifications(false)
@@ -542,7 +543,7 @@ fun ProfileScreen(
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
-                                                imageVector = Icons.Rounded.ViewQuilt,
+                                                imageVector = Icons.AutoMirrored.Rounded.ViewQuilt,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                                 modifier = Modifier.size(20.dp)
@@ -628,6 +629,7 @@ fun ProfileScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
+                            val notificationsActive = userSettings.notificationsEnabled && hasOsNotificationPermission
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
@@ -653,17 +655,20 @@ fun ProfileScreen(
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    val activeTopicCount = if (userSettings.notificationsEnabled) {
+                                    val activeTopicCount = if (notificationsActive) {
                                         NotificationTopic.entries.count { it.topicKey in userSettings.notificationTopics }
                                     } else 0
                                     Text(
                                         text = when {
-                                            !userSettings.notificationsEnabled -> "Push notifications paused"
-                                            !hasOsNotificationPermission -> "System notification permission needed"
-                                            else -> "$activeTopicCount of ${NotificationTopic.entries.size} FCM alert topics active"
+                                            permissionDeniedNote && !hasOsNotificationPermission ->
+                                                "Notification permission denied"
+                                            !notificationsActive ->
+                                                "Turn on to receive job & exam push alerts"
+                                            else ->
+                                                "$activeTopicCount of ${NotificationTopic.entries.size} FCM alert topics active"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (userSettings.notificationsEnabled && !hasOsNotificationPermission) {
+                                        color = if (permissionDeniedNote && !hasOsNotificationPermission) {
                                             MaterialTheme.colorScheme.error
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -671,7 +676,7 @@ fun ProfileScreen(
                                     )
                                 }
                                 Switch(
-                                    checked = userSettings.notificationsEnabled,
+                                    checked = notificationsActive,
                                     onCheckedChange = { enable ->
                                         if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                             !NotificationHelper.hasNotificationPermission(context)
@@ -686,7 +691,7 @@ fun ProfileScreen(
                                 )
                             }
 
-                            if (permissionDeniedNote || (userSettings.notificationsEnabled && !hasOsNotificationPermission)) {
+                            if (permissionDeniedNote && !hasOsNotificationPermission) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
@@ -735,16 +740,16 @@ fun ProfileScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable(enabled = userSettings.notificationsEnabled) {
+                                        .clickable(enabled = notificationsActive) {
                                             onToggleNotificationTopic(topic.topicKey)
                                         }
                                         .padding(vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Checkbox(
-                                        checked = isSelected && userSettings.notificationsEnabled,
+                                        checked = isSelected && notificationsActive,
                                         onCheckedChange = { onToggleNotificationTopic(topic.topicKey) },
-                                        enabled = userSettings.notificationsEnabled,
+                                        enabled = notificationsActive,
                                         modifier = Modifier.testTag("topic_checkbox_${topic.topicKey}")
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -752,7 +757,7 @@ fun ProfileScreen(
                                         Text(
                                             text = topic.title,
                                             style = MaterialTheme.typography.titleSmall,
-                                            color = if (userSettings.notificationsEnabled) MaterialTheme.colorScheme.onSurface
+                                            color = if (notificationsActive) MaterialTheme.colorScheme.onSurface
                                             else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(

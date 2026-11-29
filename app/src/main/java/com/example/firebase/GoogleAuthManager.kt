@@ -8,6 +8,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.example.domain.model.SignedInUser
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -79,6 +80,8 @@ object GoogleAuthManager {
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (_: NoCredentialException) {
+            null
         } catch (_: Exception) {
             null
         }
@@ -118,6 +121,9 @@ object GoogleAuthManager {
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             GoogleSignInOutcome.Cancelled
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "No Google account available for sign-in: ${e.message}")
+            GoogleSignInOutcome.Error("No Google account found on this device. Please sign in to a Google account in Settings and try again.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

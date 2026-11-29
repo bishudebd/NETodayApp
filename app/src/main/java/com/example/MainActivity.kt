@@ -1,15 +1,11 @@
 package com.example
 
-import android.Manifest
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -63,36 +59,9 @@ class MainActivity : ComponentActivity() {
                 }
             )
             val userSettings by sessionViewModel.userSettings.collectAsStateWithLifecycle()
-            val hasPromptedNotificationPerm by appContainer.preferencesStore
-                .hasPromptedNotificationPermissionFlow
-                .collectAsStateWithLifecycle(initialValue = true)
 
             // Skip splash delay when opening directly from a push notification tap
             var showSplash by rememberSaveable { mutableStateOf(!launchedFromNotification) }
-
-            val notificationPermissionLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.RequestPermission()
-            ) { granted ->
-                lifecycleScope.launch {
-                    appContainer.preferencesStore.markNotificationPermissionPrompted()
-                    if (granted) {
-                        sessionViewModel.refreshDevicePushRegistration()
-                    }
-                }
-            }
-
-            // Prompt once on Android 13+ after splash finishes so users receive public job notifications without login
-            LaunchedEffect(showSplash, hasPromptedNotificationPerm, userSettings.notificationsEnabled) {
-                if (!showSplash &&
-                    !hasPromptedNotificationPerm &&
-                    userSettings.notificationsEnabled &&
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    !NotificationHelper.hasNotificationPermission(this@MainActivity)
-                ) {
-                    appContainer.preferencesStore.markNotificationPermissionPrompted()
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            }
 
             LaunchedEffect(userSettings.darkMode, showSplash) {
                 if (userSettings.darkMode && !showSplash) {

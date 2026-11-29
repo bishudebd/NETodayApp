@@ -71,7 +71,9 @@ class ExampleUnitTest {
 
     @Test
     fun defaultHomeLayoutStyleIsBentoHub() {
-        assertEquals(com.example.domain.model.HomeLayoutStyle.BENTO, UserSettings().homeLayoutStyle)
+        val defaults = UserSettings()
+        assertEquals(com.example.domain.model.HomeLayoutStyle.BENTO, defaults.homeLayoutStyle)
+        assertFalse(defaults.notificationsEnabled)
         assertEquals(com.example.domain.model.HomeLayoutStyle.BENTO, com.example.domain.model.HomeLayoutStyle.fromKey(null))
         assertEquals(com.example.domain.model.HomeLayoutStyle.BENTO, com.example.domain.model.HomeLayoutStyle.fromKey("unknown"))
     }
@@ -810,7 +812,7 @@ class ExampleUnitTest {
     }
 
     private class FakeDeviceRegistrationStore : DeviceRegistrationStore {
-        private val settings = MutableStateFlow(UserSettings())
+        private val settings = MutableStateFlow(UserSettings(notificationsEnabled = true))
         private val registration = MutableStateFlow(
             DeviceRegistrationState(deviceId = "device_install_123456")
         )

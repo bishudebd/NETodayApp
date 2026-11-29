@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AssignmentTurnedIn
 import androidx.compose.material.icons.rounded.Badge
@@ -12,12 +14,10 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.BusinessCenter
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.School
@@ -156,14 +156,14 @@ object CategoryIconMapper {
                 darkInk = Color(0xFFFCA5A5)
             )
             "answer" in key -> CategoryVisualStyle(
-                icon = Icons.Rounded.FactCheck,
+                icon = Icons.AutoMirrored.Rounded.FactCheck,
                 lightContainer = CatNortheastBg,
                 lightInk = CatNortheastInk,
                 darkContainer = Color(0xFF0E332D),
                 darkInk = Color(0xFF5EEAD4)
             )
             "syllabus" in key -> CategoryVisualStyle(
-                icon = Icons.Rounded.MenuBook,
+                icon = Icons.AutoMirrored.Rounded.MenuBook,
                 lightContainer = CatCentralBg,
                 lightInk = CatCentralInk,
                 darkContainer = Color(0xFF212054),

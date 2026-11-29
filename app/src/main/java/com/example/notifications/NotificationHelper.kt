@@ -15,6 +15,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import com.example.MainActivity
 import com.example.R
 import com.example.domain.model.NotificationTopic
@@ -176,10 +177,10 @@ object NotificationHelper {
 
         // Preserve original trusted https://netoday.in/... article URL as the primary Intent data URI
         val uniqueDataUri = when {
-            safeUrl != null -> Uri.parse(safeUrl)
-            articleId != null && articleId > 0L -> Uri.parse("https://netoday.in/?p=$articleId")
-            !categoryKey.isNullOrBlank() -> Uri.parse("https://netoday.in/category/$categoryKey/")
-            else -> Uri.parse("https://netoday.in/")
+            safeUrl != null -> safeUrl.toUri()
+            articleId != null && articleId > 0L -> "https://netoday.in/?p=$articleId".toUri()
+            !categoryKey.isNullOrBlank() -> "https://netoday.in/category/$categoryKey/".toUri()
+            else -> "https://netoday.in/".toUri()
         }
 
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -277,6 +278,7 @@ object NotificationHelper {
      * Generates/retrieves the real FCM registration token using FirebaseMessaging.getInstance().token.
      * Never returns a sample, demo, hardcoded, or fallback token.
      */
+    @Suppress("DEPRECATION")
     suspend fun fetchCurrentFcmToken(): String? {
         return try {
             FirebaseMessaging.getInstance().token.await()?.trim()?.takeIf { it.isNotBlank() }

@@ -52,7 +52,7 @@ class UserPreferencesStore(context: Context) : DeviceRegistrationStore {
         }
         UserSettings(
             darkMode = prefs[Keys.DARK_MODE] ?: false,
-            notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
+            notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: false,
             preferredCategories = prefs[Keys.PREFERRED_CATEGORIES]
                 ?: setOf("tripura-govt-jobs", "central-govt-jobs"),
             notificationTopics = normalizedTopics,

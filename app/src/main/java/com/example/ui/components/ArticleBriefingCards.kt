@@ -15,13 +15,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.HowToReg
 import androidx.compose.material.icons.rounded.Language
@@ -327,7 +327,7 @@ fun JobHighlightsBriefing(
         if (sections.selectionProcess.isNotEmpty()) {
             StructuredInfoCard(
                 title = stringResource(R.string.briefing_selection_process),
-                icon = Icons.Rounded.FactCheck,
+                icon = Icons.AutoMirrored.Rounded.FactCheck,
                 items = sections.selectionProcess,
                 fontScale = fontScale,
                 testTag = "briefing_selection_process"

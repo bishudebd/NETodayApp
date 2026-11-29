@@ -15,7 +15,7 @@ data class UserProfileDoc(
     val email: String? = null,
     val photoUrl: String? = null,
     val darkMode: Boolean = false,
-    val notificationsEnabled: Boolean = true,
+    val notificationsEnabled: Boolean = false,
     val preferredCategories: List<String> = emptyList(),
     val notificationTopics: List<String> = emptyList(),
     val fcmToken: String? = null,
@@ -49,7 +49,7 @@ data class UserDeviceDoc(
     val fcmToken: String = "",
     val platform: String = "android",
     val appVersion: String = "1.0",
-    val notificationsEnabled: Boolean = true,
+    val notificationsEnabled: Boolean = false,
     val notificationTopics: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null

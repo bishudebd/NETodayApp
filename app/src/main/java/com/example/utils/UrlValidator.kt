@@ -2,8 +2,8 @@ package com.example.utils
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
+import androidx.core.net.toUri
 import java.util.Locale
 
 object UrlValidator {
@@ -103,7 +103,7 @@ object UrlValidator {
             Toast.makeText(context, "Invalid or unsafe link", Toast.LENGTH_SHORT).show()
             return false
         }
-        val uri = Uri.parse(safeUrl)
+        val uri = safeUrl.toUri()
         return try {
             val browsableIntent = Intent(Intent.ACTION_VIEW, uri).apply {
                 addCategory(Intent.CATEGORY_BROWSABLE)
@@ -131,8 +131,8 @@ object UrlValidator {
      */
     fun openInExternalBrowser(context: Context, rawUrl: String?): Boolean {
         val safeUrl = sanitizeUrl(rawUrl) ?: return false
-        val uri = Uri.parse(safeUrl)
-        val probeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).apply {
+        val uri = safeUrl.toUri()
+        val probeIntent = Intent(Intent.ACTION_VIEW, "https://example.com".toUri()).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
         }
         val browserPackage = try {
@@ -187,7 +187,7 @@ object UrlValidator {
 
     fun sendSupportEmail(context: Context, email: String, subject: String) {
         val intent = Intent(Intent.ACTION_SENDTO).apply {
-            data = Uri.parse("mailto:$email")
+            data = "mailto:$email".toUri()
             putExtra(Intent.EXTRA_SUBJECT, subject)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
