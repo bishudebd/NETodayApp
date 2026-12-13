@@ -10,6 +10,7 @@ import com.example.domain.model.JobDetailSections
 import com.example.domain.model.NotificationTopic
 import com.example.domain.parser.HtmlArticleParser
 import com.example.firebase.NetodayAnalytics
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ArticleDetailUiState(
     val isLoading: Boolean = true,
@@ -76,7 +78,7 @@ class ArticleDetailViewModel(
 
             val result = articleRepository.getArticleDetail(
                 articleId = articleId,
-                forceRefresh = true
+                forceRefresh = isRefresh
             )
             result.onSuccess { article ->
                 applyArticle(article, isLoading = false, isRefreshing = false)
@@ -124,12 +126,15 @@ class ArticleDetailViewModel(
         }
     }
 
-    private fun applyArticle(article: Article, isLoading: Boolean, isRefreshing: Boolean) {
-        val sections = HtmlArticleParser.parseJobArticle(article.contentHtml)
-        val plainWordCount = HtmlArticleParser.stripHtml(article.contentHtml)
-            .split(Regex("\\s+"))
-            .count { it.isNotBlank() }
-        val readMins = (plainWordCount / 190).coerceAtLeast(1)
+    private suspend fun applyArticle(article: Article, isLoading: Boolean, isRefreshing: Boolean) {
+        val (sections, readMins) = withContext(Dispatchers.Default) {
+            val parsed = HtmlArticleParser.parseJobArticle(article.contentHtml)
+            val plainWordCount = HtmlArticleParser.stripHtml(article.contentHtml)
+                .split(Regex("\\s+"))
+                .count { it.isNotBlank() }
+            val mins = (plainWordCount / 190).coerceAtLeast(1)
+            parsed to mins
+        }
 
         _uiState.update {
             it.copy(

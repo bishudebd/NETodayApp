@@ -8,6 +8,7 @@ import com.example.domain.model.Article
 import com.example.domain.model.CategoryItem
 import com.example.domain.model.NetodayCatalog
 import com.example.domain.model.RegionFilter
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -65,6 +66,8 @@ class HomeViewModel(
         )
 
     private var lastAutoCheckMillis: Long = 0L
+    private var loadHomeJob: Job? = null
+    private var loadMoreJob: Job? = null
 
     init {
         hydrateCacheThenLoadLive()
@@ -87,7 +90,7 @@ class HomeViewModel(
                     )
                 }
             }
-            loadHome(isRefresh = false, forceNetwork = true)
+            loadHome(isRefresh = false, forceNetwork = false)
         }
     }
 
@@ -119,10 +122,12 @@ class HomeViewModel(
 
     fun selectRegion(region: RegionFilter) {
         if (_uiState.value.selectedRegion == region) return
+        loadMoreJob?.cancel()
         _uiState.update {
             it.copy(
                 selectedRegion = region,
                 isSwitchingRegion = true,
+                isLoadingMore = false,
                 errorMessage = null,
                 paginationError = null,
                 newlyPublishedCount = 0
@@ -141,24 +146,34 @@ class HomeViewModel(
         regionOverride: RegionFilter? = null
     ) {
         val activeRegion = regionOverride ?: _uiState.value.selectedRegion
-        viewModelScope.launch {
+        loadMoreJob?.cancel()
+        loadHomeJob?.cancel()
+        loadHomeJob = viewModelScope.launch {
             _uiState.update { state ->
                 state.copy(
                     isInitialLoading = !isRefresh && !state.isSwitchingRegion && state.latestArticles.isEmpty(),
                     isRefreshing = isRefresh,
+                    isLoadingMore = false,
                     errorMessage = null,
                     paginationError = null,
                     newlyPublishedCount = if (isRefresh) 0 else state.newlyPublishedCount
                 )
             }
 
-            val categories = articleRepository.getResolvedCategories(forceRefresh = forceNetwork)
-            val latestResult = articleRepository.fetchLatestPosts(
-                page = 1,
-                perPage = 18,
-                regionFilter = activeRegion,
-                forceRefresh = forceNetwork
-            )
+            val (categories, latestResult) = coroutineScope {
+                val catsDeferred = async {
+                    articleRepository.getResolvedCategories(forceRefresh = isRefresh)
+                }
+                val latestDeferred = async {
+                    articleRepository.fetchLatestPosts(
+                        page = 1,
+                        perPage = 18,
+                        regionFilter = activeRegion,
+                        forceRefresh = forceNetwork
+                    )
+                }
+                catsDeferred.await() to latestDeferred.await()
+            }
 
             // Ignore stale response if the user switched region while request was in flight
             if (_uiState.value.selectedRegion != activeRegion) return@launch
@@ -272,11 +287,11 @@ class HomeViewModel(
             val scholarshipCat = categories.firstOrNull { it.key == "scholarships" }
             val educationCat = categories.firstOrNull { it.key == "education-updates" }
 
-            val tripuraDef = async { fetchSection(tripuraCat, forceRefresh) }
+            val tripuraDef = async { fetchSection(tripuraCat, forceRefresh, perPage = 15) }
             val northeastDef = async { fetchSection(northeastCat, forceRefresh) }
             val centralDef = async { fetchSection(centralCat, forceRefresh) }
             val bankingDef = async { fetchSection(bankingCat, forceRefresh) }
-            val admitDef = async { fetchSection(admitCat, forceRefresh) }
+            val admitDef = async { fetchSection(admitCat, forceRefresh, perPage = 15) }
             val resultsDef = async { fetchSection(resultsCat, forceRefresh) }
             val scholarshipDef = async { fetchSection(scholarshipCat, forceRefresh) }
             val educationDef = async { fetchSection(educationCat, forceRefresh) }
@@ -296,12 +311,16 @@ class HomeViewModel(
         }
     }
 
-    private suspend fun fetchSection(category: CategoryItem?, forceRefresh: Boolean): List<Article> {
+    private suspend fun fetchSection(
+        category: CategoryItem?,
+        forceRefresh: Boolean,
+        perPage: Int = 6
+    ): List<Article> {
         if (category == null) return emptyList()
         return articleRepository.fetchCategoryPosts(
             category = category,
             page = 1,
-            perPage = 6,
+            perPage = perPage,
             forceRefresh = forceRefresh
         ).getOrNull()?.articles.orEmpty()
     }
@@ -312,7 +331,8 @@ class HomeViewModel(
         val nextPage = current.currentPage + 1
         val activeRegion = current.selectedRegion
 
-        viewModelScope.launch {
+        loadMoreJob?.cancel()
+        loadMoreJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingMore = true, paginationError = null) }
             val result = articleRepository.fetchLatestPosts(
                 page = nextPage,

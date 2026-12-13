@@ -69,7 +69,6 @@ import com.example.ui.components.CategoryIconMapper
 import com.example.ui.components.EditorialArticleListCard
 import com.example.ui.components.EditorialEmptyState
 import com.example.ui.components.EditorialErrorState
-import com.example.ui.components.OfflineCacheNoticeBanner
 import com.example.ui.components.RegionalFilterBar
 import com.example.ui.components.categoryColorsFor
 import com.example.ui.components.pressScale
@@ -91,6 +90,7 @@ fun CategoryHubScreen(
     var showSortMenu by remember { mutableStateOf(false) }
     var showAllCategoriesGrid by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val directoryListState = rememberLazyListState()
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.onScreenResumed()
@@ -274,7 +274,7 @@ fun CategoryHubScreen(
                 label = "category_hub_mode"
             ) { isGridMode ->
                 LazyColumn(
-                    state = listState,
+                    state = if (isGridMode) directoryListState else listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -385,12 +385,6 @@ fun CategoryHubScreen(
                                     testTagPrefix = "hub_region"
                                 )
                             }
-                        }
-                    }
-
-                    if (uiState.isOfflineCache) {
-                        item(key = "cat_offline") {
-                            OfflineCacheNoticeBanner(modifier = Modifier.padding(horizontal = 0.dp))
                         }
                     }
 

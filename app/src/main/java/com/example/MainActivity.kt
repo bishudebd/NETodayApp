@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
 
                     NetodaySplashOverlay(
                         visible = showSplash,
-                        durationMillis = 2000L,
+                        durationMillis = 850L,
                         onFinished = { showSplash = false }
                     )
                 }

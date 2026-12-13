@@ -175,4 +175,27 @@ class MorningNotificationUnitTest {
         val (eveningTitle, _) = MorningScheduleCalculator.greetingForHour(20, null)
         assertEquals("Good Evening!", eveningTitle)
     }
+
+    @Test
+    fun homeMorningBannerShowsBefore9AmAndAutoHidesAtAndAfter9Am() {
+        assertFalse(MorningScheduleCalculator.shouldShowHomeMorningBanner(4))
+        assertTrue(MorningScheduleCalculator.shouldShowHomeMorningBanner(5))
+        assertTrue(MorningScheduleCalculator.shouldShowHomeMorningBanner(8))
+        assertFalse(MorningScheduleCalculator.shouldShowHomeMorningBanner(9))
+        assertFalse(MorningScheduleCalculator.shouldShowHomeMorningBanner(10))
+        assertFalse(MorningScheduleCalculator.shouldShowHomeMorningBanner(18))
+
+        val tz = TimeZone.getTimeZone("Asia/Kolkata")
+        val at830Am = millisAt("Asia/Kolkata", 2026, Calendar.MARCH, 15, 8, 30)
+        assertEquals(
+            30L * 60_000L,
+            MorningScheduleCalculator.millisUntilMorningBannerHide(at830Am, tz)
+        )
+
+        val at900Am = millisAt("Asia/Kolkata", 2026, Calendar.MARCH, 15, 9, 0)
+        assertEquals(
+            null,
+            MorningScheduleCalculator.millisUntilMorningBannerHide(at900Am, tz)
+        )
+    }
 }

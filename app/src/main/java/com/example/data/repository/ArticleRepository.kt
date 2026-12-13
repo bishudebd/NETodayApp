@@ -21,10 +21,15 @@ import com.example.network.WpTagDto
 import com.example.notifications.DeepLinkParser
 import com.example.utils.UrlValidator
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -57,8 +62,16 @@ class ArticleRepository(
     private var resolvedCatalog: List<CategoryItem> = NetodayCatalog.allCategories
     private var lastTaxonomySyncMillis: Long = 0L
 
+    private data class HotCachedPage(
+        val paged: PagedArticles,
+        val storedAtMillis: Long
+    )
+
     // Concurrency-safe in-memory media URL cache for posts whose _embed omits wp:featuredmedia
     private val resolvedMediaUrlCache = ConcurrentHashMap<Long, String>()
+
+    // Instant in-memory hot cache for category pages so Jobs/Updates tab switches render in 0ms
+    private val hotCategoryPageCache = ConcurrentHashMap<String, HotCachedPage>()
 
     fun observeBookmarkedIds(): Flow<Set<Long>> =
         articleDao.observeBookmarkedIds().map { it.toSet() }
@@ -69,11 +82,51 @@ class ArticleRepository(
     fun observeRecentSearches(): Flow<List<String>> =
         recentSearchDao.observeRecentSearches().map { list -> list.map { it.query } }
 
-    suspend fun getCachedFeedSnapshot(limit: Int = 25): List<Article> =
-        articleDao.getRecentArticles(limit).map { it.toDomain() }
+    fun getInstantResolvedCategories(): List<CategoryItem> = resolvedCatalog
 
-    suspend fun getCachedArticleById(articleId: Long): Article? =
+    /**
+     * Synchronous 0ms memory lookup for a category page so UI renders immediately on tab/chip switch.
+     */
+    fun getInstantCategorySnapshot(
+        categoryKey: String,
+        sortOrder: ArticleSortOrder = ArticleSortOrder.LATEST,
+        regionFilter: RegionFilter = RegionFilter.ALL_INDIA
+    ): PagedArticles? {
+        val effectiveRegion = normalizeEffectiveRegion(categoryKey, regionFilter)
+        val key = categoryCacheKey(categoryKey, sortOrder, effectiveRegion, page = 1)
+        return hotCategoryPageCache[key]?.paged
+    }
+
+    /**
+     * Fast local cache lookup (memory first, then Room SQLite on IO dispatcher) for instant screen open.
+     */
+    suspend fun getCachedCategorySnapshot(
+        category: CategoryItem,
+        sortOrder: ArticleSortOrder = ArticleSortOrder.LATEST,
+        regionFilter: RegionFilter = RegionFilter.ALL_INDIA
+    ): PagedArticles? = withContext(Dispatchers.IO) {
+        val effectiveRegion = normalizeEffectiveRegion(category.key, regionFilter)
+        val memKey = categoryCacheKey(category.key, sortOrder, effectiveRegion, page = 1)
+        hotCategoryPageCache[memKey]?.paged?.let { return@withContext it }
+
+        val matchedCategory = resolvedCatalog.firstOrNull { it.key == category.key } ?: category
+        val cached = fallbackToCachedCategory(
+            category = matchedCategory,
+            page = 1,
+            sortOrder = sortOrder,
+            regionFilter = effectiveRegion,
+            reason = ""
+        ).getOrNull()
+        cached
+    }
+
+    suspend fun getCachedFeedSnapshot(limit: Int = 25): List<Article> = withContext(Dispatchers.IO) {
+        articleDao.getRecentArticles(limit).map { it.toDomain() }
+    }
+
+    suspend fun getCachedArticleById(articleId: Long): Article? = withContext(Dispatchers.IO) {
         articleDao.getArticleById(articleId)?.toDomain()
+    }
 
     suspend fun saveRecentSearch(query: String) {
         val cleaned = query.trim()
@@ -94,8 +147,8 @@ class ArticleRepository(
      * Dynamically fetches WordPress categories (/wp/v2/categories) and tags (/wp/v2/tags)
      * from NEToday.in, caches categories in Room, and resolves every app section to live IDs.
      */
-    suspend fun getResolvedCategories(forceRefresh: Boolean = false): List<CategoryItem> {
-        return taxonomyMutex.withLock {
+    suspend fun getResolvedCategories(forceRefresh: Boolean = false): List<CategoryItem> = withContext(Dispatchers.IO) {
+        taxonomyMutex.withLock {
             // Hydrate categories from Room on first access so mapping works immediately even offline
             if (cachedWpCategories.isEmpty()) {
                 val localDtos = categoryDao.getCategoriesSnapshot().map { it.toDto() }
@@ -104,65 +157,87 @@ class ArticleRepository(
                 }
             }
 
-            val isStale = (System.currentTimeMillis() - lastTaxonomySyncMillis) > TAXONOMY_CACHE_TTL_MS
-            if (cachedWpCategories.isEmpty() || cachedWpTags.isEmpty() || forceRefresh || isStale) {
+            val elapsedSinceSync = System.currentTimeMillis() - lastTaxonomySyncMillis
+            val isStale = elapsedSinceSync > TAXONOMY_CACHE_TTL_MS
+            val allowForcedRefresh = forceRefresh && elapsedSinceSync > MIN_TAXONOMY_REFRESH_GAP_MS
+            val needsNetworkFetch = cachedWpCategories.isEmpty() ||
+                (cachedWpTags.isEmpty() && lastTaxonomySyncMillis == 0L) ||
+                allowForcedRefresh ||
+                isStale
+
+            if (needsNetworkFetch) {
                 val cacheHeader = if (forceRefresh) WordPressApiService.CACHE_CONTROL_NO_CACHE else null
                 var remoteCategories = cachedWpCategories
                 var remoteTags = cachedWpTags
 
-                try {
-                    val fetchedCats = mutableListOf<WpCategoryDto>()
-                    var page = 1
-                    var totalPages = 1
-                    while (page <= totalPages && page <= MAX_TAXONOMY_PAGES) {
-                        val response = api.getCategories(
-                            page = page,
-                            perPage = 100,
-                            hideEmpty = false,
-                            cacheControl = cacheHeader
-                        )
-                        if (!response.isSuccessful) break
-                        val body = response.body().orEmpty()
-                        fetchedCats.addAll(body)
-                        totalPages = response.headers()["X-WP-TotalPages"]?.toIntOrNull() ?: 1
-                        if (body.isEmpty()) break
-                        page++
+                // Fetch categories and tags in parallel instead of sequentially
+                coroutineScope {
+                    val catsDeferred = async {
+                        try {
+                            val fetchedCats = mutableListOf<WpCategoryDto>()
+                            var page = 1
+                            var totalPages = 1
+                            while (page <= totalPages && page <= MAX_TAXONOMY_PAGES) {
+                                val response = api.getCategories(
+                                    page = page,
+                                    perPage = 100,
+                                    hideEmpty = false,
+                                    cacheControl = cacheHeader
+                                )
+                                if (!response.isSuccessful) break
+                                val body = response.body().orEmpty()
+                                fetchedCats.addAll(body)
+                                totalPages = response.headers()["X-WP-TotalPages"]?.toIntOrNull() ?: 1
+                                if (body.isEmpty()) break
+                                page++
+                            }
+                            fetchedCats
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            safeLogWarn("Failed fetching WP categories: ${e.message}")
+                            emptyList()
+                        }
                     }
+
+                    val tagsDeferred = async {
+                        try {
+                            val fetchedTags = mutableListOf<WpTagDto>()
+                            var page = 1
+                            var totalPages = 1
+                            while (page <= totalPages && page <= MAX_TAXONOMY_PAGES) {
+                                val response = api.getTags(
+                                    page = page,
+                                    perPage = 100,
+                                    hideEmpty = false,
+                                    cacheControl = cacheHeader
+                                )
+                                if (!response.isSuccessful) break
+                                val body = response.body().orEmpty()
+                                fetchedTags.addAll(body)
+                                totalPages = response.headers()["X-WP-TotalPages"]?.toIntOrNull() ?: 1
+                                if (body.isEmpty()) break
+                                page++
+                            }
+                            fetchedTags
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            safeLogWarn("Failed fetching WP tags: ${e.message}")
+                            emptyList()
+                        }
+                    }
+
+                    val fetchedCats = catsDeferred.await()
+                    val fetchedTags = tagsDeferred.await()
+
                     if (fetchedCats.isNotEmpty()) {
                         remoteCategories = fetchedCats
                         categoryDao.upsertCategories(fetchedCats.map { CachedCategoryEntity.fromDto(it) })
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    safeLogWarn("Failed fetching WP categories: ${e.message}")
-                }
-
-                try {
-                    val fetchedTags = mutableListOf<WpTagDto>()
-                    var page = 1
-                    var totalPages = 1
-                    while (page <= totalPages && page <= MAX_TAXONOMY_PAGES) {
-                        val response = api.getTags(
-                            page = page,
-                            perPage = 100,
-                            hideEmpty = false,
-                            cacheControl = cacheHeader
-                        )
-                        if (!response.isSuccessful) break
-                        val body = response.body().orEmpty()
-                        fetchedTags.addAll(body)
-                        totalPages = response.headers()["X-WP-TotalPages"]?.toIntOrNull() ?: 1
-                        if (body.isEmpty()) break
-                        page++
-                    }
                     if (fetchedTags.isNotEmpty()) {
                         remoteTags = fetchedTags
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    safeLogWarn("Failed fetching WP tags: ${e.message}")
                 }
 
                 if (remoteCategories.isNotEmpty() || remoteTags.isNotEmpty()) {
@@ -193,7 +268,7 @@ class ArticleRepository(
         forceRefresh: Boolean = false
     ): Result<PagedArticles> {
         if (regionFilter != RegionFilter.ALL_INDIA) {
-            getResolvedCategories(forceRefresh = forceRefresh && page == 1)
+            getResolvedCategories(forceRefresh = false)
         }
         val cacheHeader = if (forceRefresh) WordPressApiService.CACHE_CONTROL_NO_CACHE else null
         val regionTagIds = resolveRegionTagIds(regionFilter)
@@ -201,47 +276,49 @@ class ArticleRepository(
             regionFilter.searchKeywords.firstOrNull()
         } else null
 
-        return try {
-            val response = api.getPosts(
-                page = page,
-                perPage = perPage,
-                tagIds = regionTagIds.takeIf { it.isNotEmpty() }?.joinToString(","),
-                search = regionSearchFallback,
-                cacheControl = cacheHeader
-            )
-            if (response.isSuccessful) {
-                val totalPages = response.headers()["X-WP-TotalPages"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
-                val totalItems = response.headers()["X-WP-Total"]?.toIntOrNull()
-                val bookmarkedIds = articleDao.getBookmarkedArticlesSnapshot().map { it.id }.toSet()
-                val articles = response.body().orEmpty().map { it.toDomainWithMediaFallback(bookmarkedIds) }
-                cacheArticlesPreservingBookmarks(articles)
-                Result.success(
-                    PagedArticles(
-                        articles = articles,
-                        currentPage = page,
-                        totalPages = totalPages,
-                        totalItems = totalItems ?: articles.size,
-                        isFromCache = false
-                    )
+        return withContext(Dispatchers.IO) {
+            try {
+                val response = api.getPosts(
+                    page = page,
+                    perPage = perPage,
+                    tagIds = regionTagIds.takeIf { it.isNotEmpty() }?.joinToString(","),
+                    search = regionSearchFallback,
+                    cacheControl = cacheHeader
                 )
-            } else if (WordPressErrorMapper.isInvalidPageNumber(response)) {
-                Result.success(
-                    PagedArticles(
-                        articles = emptyList(),
-                        currentPage = page,
-                        totalPages = (page - 1).coerceAtLeast(1),
-                        totalItems = 0,
-                        isFromCache = false
+                if (response.isSuccessful) {
+                    val totalPages = response.headers()["X-WP-TotalPages"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                    val totalItems = response.headers()["X-WP-Total"]?.toIntOrNull()
+                    val bookmarkedIds = articleDao.getBookmarkedArticlesSnapshot().map { it.id }.toSet()
+                    val articles = mapPostsInParallel(response.body().orEmpty(), bookmarkedIds)
+                    cacheArticlesPreservingBookmarks(articles)
+                    Result.success(
+                        PagedArticles(
+                            articles = articles,
+                            currentPage = page,
+                            totalPages = totalPages,
+                            totalItems = totalItems ?: articles.size,
+                            isFromCache = false
+                        )
                     )
-                )
-            } else {
-                fallbackToCachedFeed(page, regionFilter, WordPressErrorMapper.mapHttpError(response, "latest updates"))
+                } else if (WordPressErrorMapper.isInvalidPageNumber(response)) {
+                    Result.success(
+                        PagedArticles(
+                            articles = emptyList(),
+                            currentPage = page,
+                            totalPages = (page - 1).coerceAtLeast(1),
+                            totalItems = 0,
+                            isFromCache = false
+                        )
+                    )
+                } else {
+                    fallbackToCachedFeed(page, regionFilter, WordPressErrorMapper.mapHttpError(response, "latest updates"))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                safeLogWarn("Error fetching latest posts: ${e.message}")
+                fallbackToCachedFeed(page, regionFilter, WordPressErrorMapper.mapThrowable(e, "latest updates"))
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            safeLogWarn("Error fetching latest posts: ${e.message}")
-            fallbackToCachedFeed(page, regionFilter, WordPressErrorMapper.mapThrowable(e, "latest updates"))
         }
     }
 
@@ -279,8 +356,19 @@ class ArticleRepository(
         sortOrder: ArticleSortOrder = ArticleSortOrder.LATEST,
         regionFilter: RegionFilter = RegionFilter.ALL_INDIA,
         forceRefresh: Boolean = false
-    ): Result<PagedArticles> {
-        val resolvedList = getResolvedCategories(forceRefresh = forceRefresh && page == 1)
+    ): Result<PagedArticles> = withContext(Dispatchers.IO) {
+        val effectiveRegion = normalizeEffectiveRegion(category.key, regionFilter)
+        val memCacheKey = categoryCacheKey(category.key, sortOrder, effectiveRegion, page)
+        if (!forceRefresh) {
+            hotCategoryPageCache[memCacheKey]?.let { entry ->
+                val fresh = (System.currentTimeMillis() - entry.storedAtMillis) <= HOT_CACHE_TTL_MS
+                if (fresh && entry.paged.articles.size >= perPage.coerceAtMost(entry.paged.totalItems.coerceAtLeast(1))) {
+                    return@withContext Result.success(entry.paged)
+                }
+            }
+        }
+
+        val resolvedList = getResolvedCategories(forceRefresh = false)
         val matchedCategory = resolvedList.firstOrNull { it.key == category.key } ?: category
         val cacheHeader = if (forceRefresh) WordPressApiService.CACHE_CONTROL_NO_CACHE else null
 
@@ -290,14 +378,6 @@ class ArticleRepository(
             ArticleSortOrder.TITLE_ASC -> "title" to "asc"
         }
 
-        // Avoid redundant region filtering when already viewing the Tripura or Northeast dedicated desk
-        val effectiveRegion = if (
-            matchedCategory.key == "tripura-govt-jobs" || matchedCategory.key == "northeast-govt-jobs"
-        ) {
-            RegionFilter.ALL_INDIA
-        } else {
-            regionFilter
-        }
         val regionTagIds = resolveRegionTagIds(effectiveRegion)
 
         val categoryIdsParam = matchedCategory.resolvedWpCategoryIds
@@ -309,7 +389,7 @@ class ArticleRepository(
             .takeIf { it.isNotEmpty() }
             ?.joinToString(",")
 
-        return try {
+        try {
             val response = when {
                 // Case 1: Category-backed desk (e.g., Admit Card, Results, Scholarship, Recruitment, Syllabus, Answer Key)
                 categoryIdsParam != null -> {
@@ -366,7 +446,7 @@ class ArticleRepository(
                 var totalPages = response.headers()["X-WP-TotalPages"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
                 var totalItems = response.headers()["X-WP-Total"]?.toIntOrNull()
                 val bookmarkedIds = articleDao.getBookmarkedArticlesSnapshot().map { it.id }.toSet()
-                var articles = response.body().orEmpty().map { it.toDomainWithMediaFallback(bookmarkedIds) }
+                var articles = mapPostsInParallel(response.body().orEmpty(), bookmarkedIds)
 
                 // If category + region tag intersection returned empty on page 1, try category + region keyword search
                 if (articles.isEmpty() && page == 1 && categoryIdsParam != null && effectiveRegion != RegionFilter.ALL_INDIA) {
@@ -384,7 +464,7 @@ class ArticleRepository(
                         if (searchResp.isSuccessful) {
                             totalPages = searchResp.headers()["X-WP-TotalPages"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
                             totalItems = searchResp.headers()["X-WP-Total"]?.toIntOrNull()
-                            articles = searchResp.body().orEmpty().map { it.toDomainWithMediaFallback(bookmarkedIds) }
+                            articles = mapPostsInParallel(searchResp.body().orEmpty(), bookmarkedIds)
                         }
                     }
                 }
@@ -406,21 +486,24 @@ class ArticleRepository(
                         if (searchResp.isSuccessful) {
                             totalPages = searchResp.headers()["X-WP-TotalPages"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
                             totalItems = searchResp.headers()["X-WP-Total"]?.toIntOrNull()
-                            articles = searchResp.body().orEmpty().map { it.toDomainWithMediaFallback(bookmarkedIds) }
+                            articles = mapPostsInParallel(searchResp.body().orEmpty(), bookmarkedIds)
                         }
                     }
                 }
 
                 cacheArticlesPreservingBookmarks(articles)
-                Result.success(
-                    PagedArticles(
-                        articles = articles,
-                        currentPage = page,
-                        totalPages = totalPages,
-                        totalItems = totalItems ?: articles.size,
-                        isFromCache = false
-                    )
+                val paged = PagedArticles(
+                    articles = articles,
+                    currentPage = page,
+                    totalPages = totalPages,
+                    totalItems = totalItems ?: articles.size,
+                    isFromCache = false
                 )
+                val existingEntry = hotCategoryPageCache[memCacheKey]
+                if (existingEntry == null || articles.size >= existingEntry.paged.articles.size || forceRefresh) {
+                    hotCategoryPageCache[memCacheKey] = HotCachedPage(paged, System.currentTimeMillis())
+                }
+                Result.success(paged)
             } else if (WordPressErrorMapper.isInvalidPageNumber(response)) {
                 Result.success(
                     PagedArticles(
@@ -460,10 +543,10 @@ class ArticleRepository(
         perPage: Int = 15,
         regionFilter: RegionFilter = RegionFilter.ALL_INDIA,
         forceRefresh: Boolean = false
-    ): Result<PagedArticles> {
+    ): Result<PagedArticles> = withContext(Dispatchers.IO) {
         val cleaned = query.trim()
         if (cleaned.isBlank()) {
-            return Result.success(PagedArticles(emptyList(), 1, 1, 0))
+            return@withContext Result.success(PagedArticles(emptyList(), 1, 1, 0))
         }
         if (regionFilter != RegionFilter.ALL_INDIA) {
             getResolvedCategories(forceRefresh = false)
@@ -474,7 +557,7 @@ class ArticleRepository(
         } else cleaned
         val cacheHeader = if (forceRefresh) WordPressApiService.CACHE_CONTROL_NO_CACHE else null
 
-        return try {
+        try {
             val response = api.getPosts(
                 page = page,
                 perPage = perPage,
@@ -488,7 +571,7 @@ class ArticleRepository(
                 val totalPages = response.headers()["X-WP-TotalPages"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
                 val totalItems = response.headers()["X-WP-Total"]?.toIntOrNull()
                 val bookmarkedIds = articleDao.getBookmarkedArticlesSnapshot().map { it.id }.toSet()
-                val articles = response.body().orEmpty().map { it.toDomainWithMediaFallback(bookmarkedIds) }
+                val articles = mapPostsInParallel(response.body().orEmpty(), bookmarkedIds)
                 cacheArticlesPreservingBookmarks(articles)
                 Result.success(
                     PagedArticles(
@@ -538,10 +621,10 @@ class ArticleRepository(
     suspend fun getArticleDetail(
         articleId: Long,
         forceRefresh: Boolean = false
-    ): Result<Article> {
+    ): Result<Article> = withContext(Dispatchers.IO) {
         val cached = articleDao.getArticleById(articleId)
         val cacheHeader = if (forceRefresh) WordPressApiService.CACHE_CONTROL_NO_CACHE else null
-        return try {
+        try {
             val response = api.getPostById(id = articleId, cacheControl = cacheHeader)
             if (response.isSuccessful) {
                 val dto = response.body()
@@ -556,7 +639,7 @@ class ArticleRepository(
                             bookmarkedAt = cached?.bookmarkedAt ?: 0L
                         )
                     )
-                    return Result.success(article)
+                    return@withContext Result.success(article)
                 }
             }
             if (cached != null) {
@@ -577,11 +660,11 @@ class ArticleRepository(
         }
     }
 
-    suspend fun resolveArticleIdFromUrl(url: String): Long? {
-        val cleanedUrl = DeepLinkParser.sanitizeTrustedNetodayUrl(url) ?: return null
+    suspend fun resolveArticleIdFromUrl(url: String): Long? = withContext(Dispatchers.IO) {
+        val cleanedUrl = DeepLinkParser.sanitizeTrustedNetodayUrl(url) ?: return@withContext null
         val slug = cleanedUrl.substringBefore('#').substringBefore('?').trimEnd('/').substringAfterLast('/')
-        if (slug.isBlank()) return null
-        return try {
+        if (slug.isBlank()) return@withContext null
+        try {
             val resp = api.getPostBySlug(
                 slug = slug,
                 cacheControl = WordPressApiService.CACHE_CONTROL_NO_CACHE
@@ -592,7 +675,7 @@ class ArticleRepository(
                     val bookmarkedIds = articleDao.getBookmarkedArticlesSnapshot().map { it.id }.toSet()
                     val article = dto.toDomainWithMediaFallback(bookmarkedIds)
                     cacheArticlesPreservingBookmarks(listOf(article))
-                    return article.id
+                    return@withContext article.id
                 }
             }
             articleDao.findArticleByLinkOrSlug(cleanedUrl, slug)?.id
@@ -603,8 +686,8 @@ class ArticleRepository(
         }
     }
 
-    suspend fun fetchRelatedArticles(article: Article): List<Article> {
-        return try {
+    suspend fun fetchRelatedArticles(article: Article): List<Article> = withContext(Dispatchers.IO) {
+        try {
             val primaryCat = article.categoryIds.firstOrNull()?.toString()
             val response = api.getPosts(
                 page = 1,
@@ -614,9 +697,7 @@ class ArticleRepository(
             )
             if (response.isSuccessful) {
                 val bookmarkedIds = articleDao.getBookmarkedArticlesSnapshot().map { it.id }.toSet()
-                val related = response.body().orEmpty()
-                    .map { it.toDomainWithMediaFallback(bookmarkedIds) }
-                    .take(5)
+                val related = mapPostsInParallel(response.body().orEmpty().take(5), bookmarkedIds)
                 cacheArticlesPreservingBookmarks(related)
                 related
             } else {
@@ -893,6 +974,37 @@ class ArticleRepository(
         }
     }
 
+    private suspend fun mapPostsInParallel(
+        dtos: List<WpPostDto>,
+        bookmarkedIds: Set<Long>
+    ): List<Article> {
+        if (dtos.size <= 1) {
+            return dtos.map { it.toDomainWithMediaFallback(bookmarkedIds) }
+        }
+        return coroutineScope {
+            dtos.map { dto ->
+                async(Dispatchers.IO) {
+                    dto.toDomainWithMediaFallback(bookmarkedIds)
+                }
+            }.awaitAll()
+        }
+    }
+
+    private fun normalizeEffectiveRegion(categoryKey: String, regionFilter: RegionFilter): RegionFilter {
+        return if (categoryKey == "tripura-govt-jobs" || categoryKey == "northeast-govt-jobs") {
+            RegionFilter.ALL_INDIA
+        } else {
+            regionFilter
+        }
+    }
+
+    private fun categoryCacheKey(
+        categoryKey: String,
+        sortOrder: ArticleSortOrder,
+        regionFilter: RegionFilter,
+        page: Int
+    ): String = "$categoryKey|${sortOrder.name}|${regionFilter.name}|$page"
+
     private fun safeLogWarn(message: String) {
         runCatching { Log.w(TAG, message) }
     }
@@ -900,6 +1012,8 @@ class ArticleRepository(
     private companion object {
         const val TAG = "ArticleRepository"
         const val TAXONOMY_CACHE_TTL_MS = 15L * 60L * 1000L // 15 minutes
+        const val MIN_TAXONOMY_REFRESH_GAP_MS = 60L * 1000L // 60s cooldown prevents redundant taxonomy bursts
+        const val HOT_CACHE_TTL_MS = 2L * 60L * 1000L // 2-minute hot memory cache for instant tab switching
         const val MAX_TAXONOMY_PAGES = 3
     }
 }

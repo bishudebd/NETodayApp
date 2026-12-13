@@ -64,7 +64,6 @@
     <string name="empty_search_desc">Try searching by exam name like TPSC, SSC, Railway, Admit Card, or Scholarship.</string>
     <string name="error_network_title">Unable to Reach NEToday</string>
     <string name="error_network_desc">Please check your internet connection and pull down to refresh. Previously viewed articles remain available in Saved.</string>
-    <string name="offline_banner">Offline mode — showing cached updates</string>
 
     <!-- Profile & Legal -->
     <string name="about_netoday_body">NEToday.in is an employment and education information portal serving Tripura and North East India. We provide the latest government job notifications, recruitment updates, admit cards, examination results, scholarships and career information to help students and job seekers stay informed.</string>

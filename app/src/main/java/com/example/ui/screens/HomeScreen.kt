@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,9 +70,9 @@ import com.example.ui.components.ArticleCardSkeleton
 import com.example.ui.components.EditorialEmptyState
 import com.example.ui.components.EditorialErrorState
 import com.example.ui.components.HomeDashboardSkeleton
-import com.example.ui.components.OfflineCacheNoticeBanner
 import com.example.ui.components.OptionalAdSlot
 import com.example.ui.components.RegionalFilterBar
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -93,9 +94,22 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
 
     var selectedTab by rememberSaveable { mutableStateOf(DemoTabFilter.LATEST) }
+    var currentHour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+    val showMorningBanner = MorningScheduleCalculator.shouldShowHomeMorningBanner(currentHour)
 
     LaunchedEffect(homeLayoutStyle) {
         listState.scrollToItem(0)
+    }
+
+    // Automatically hide the Good Morning banner at 9:00 AM local time even if the screen stays open
+    LaunchedEffect(currentHour) {
+        val hideDelayMillis = MorningScheduleCalculator.millisUntilMorningBannerHide(
+            nowMillis = System.currentTimeMillis()
+        )
+        if (hideDelayMillis != null) {
+            delay(hideDelayMillis)
+            currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        }
     }
 
     // Keep Tabs layout active tab synced with region filter
@@ -110,6 +124,7 @@ fun HomeScreen(
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         viewModel.onScreenResumed()
     }
 
@@ -174,16 +189,19 @@ fun HomeScreen(
                         if (homeLayoutStyle == HomeLayoutStyle.TABS) 0.dp else 14.dp
                     )
                 ) {
-                    item(key = "home_welcome_banner") {
-                        HomeWelcomeBanner(
-                            firstName = signedInUser?.displayName,
-                            latestCount = uiState.latestArticles.size,
-                            modifier = Modifier.padding(
-                                start = 16.dp,
-                                end = 16.dp,
-                                bottom = if (homeLayoutStyle == HomeLayoutStyle.TABS) 10.dp else 0.dp
+                    if (showMorningBanner) {
+                        item(key = "home_welcome_banner") {
+                            HomeWelcomeBanner(
+                                currentHour = currentHour,
+                                firstName = signedInUser?.displayName,
+                                latestCount = uiState.latestArticles.size,
+                                modifier = Modifier.padding(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    bottom = if (homeLayoutStyle == HomeLayoutStyle.TABS) 10.dp else 0.dp
+                                )
                             )
-                        )
+                        }
                     }
 
                     // Layout-specific top controls
@@ -215,14 +233,6 @@ fun HomeScreen(
                         }
 
                         HomeLayoutStyle.TABS -> Unit
-                    }
-
-                    if (uiState.isOfflineCache) {
-                        item(key = "offline_banner") {
-                            Box(modifier = Modifier.padding(vertical = if (homeLayoutStyle == HomeLayoutStyle.TABS) 8.dp else 0.dp)) {
-                                OfflineCacheNoticeBanner()
-                            }
-                        }
                     }
 
                     // Loading / Error / Empty states
@@ -585,11 +595,11 @@ private fun HomeLoadMoreFooter(
 
 @Composable
 private fun HomeWelcomeBanner(
+    currentHour: Int,
     firstName: String?,
     latestCount: Int,
     modifier: Modifier = Modifier
 ) {
-    val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     val (greetingTitle, greetingSubtitle) = remember(currentHour, firstName) {
         MorningScheduleCalculator.greetingForHour(
             hourOfDay = currentHour,

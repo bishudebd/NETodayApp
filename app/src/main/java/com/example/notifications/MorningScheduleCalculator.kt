@@ -13,6 +13,36 @@ object MorningScheduleCalculator {
 
     const val DEFAULT_HOUR = 8
     const val DEFAULT_MINUTE = 0
+    const val HOME_MORNING_BANNER_START_HOUR = 5
+    const val HOME_MORNING_BANNER_CUTOFF_HOUR = 9
+
+    /**
+     * Shows the Home page Good Morning banner only before 9:00 AM local time (5:00 AM – 8:59 AM),
+     * auto-hiding once the clock reaches 9:00 AM.
+     */
+    fun shouldShowHomeMorningBanner(hourOfDay: Int): Boolean {
+        return hourOfDay in HOME_MORNING_BANNER_START_HOUR until HOME_MORNING_BANNER_CUTOFF_HOUR
+    }
+
+    /**
+     * Returns milliseconds remaining until 9:00 AM local time when the Home Good Morning banner
+     * should auto-hide, or `null` if the banner is already outside its display window.
+     */
+    fun millisUntilMorningBannerHide(
+        nowMillis: Long,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Long? {
+        val cal = Calendar.getInstance(timeZone).apply { timeInMillis = nowMillis }
+        if (!shouldShowHomeMorningBanner(cal.get(Calendar.HOUR_OF_DAY))) return null
+        val cutoffCal = Calendar.getInstance(timeZone).apply {
+            timeInMillis = nowMillis
+            set(Calendar.HOUR_OF_DAY, HOME_MORNING_BANNER_CUTOFF_HOUR)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return (cutoffCal.timeInMillis - nowMillis).coerceAtLeast(1_000L)
+    }
 
     /**
      * Formats [nowMillis] into a local `YYYY-MM-DD` key in [timeZone] used to guarantee

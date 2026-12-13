@@ -73,6 +73,8 @@ class SearchViewModel(
 
     private var resolvedCategories: List<CategoryItem> = NetodayCatalog.allCategories
     private var debounceJob: Job? = null
+    private var searchJob: Job? = null
+    private var loadMoreJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -106,6 +108,8 @@ class SearchViewModel(
                 matchingCategories = matchedCats,
                 suggestions = suggestions,
                 hasSearched = if (trimmed.isBlank()) false else it.hasSearched,
+                isSearching = if (trimmed.isBlank()) false else it.isSearching,
+                isLoadingMore = false,
                 articleResults = if (trimmed.isBlank()) emptyList() else it.articleResults,
                 currentPage = if (trimmed.isBlank()) 1 else it.currentPage,
                 totalResults = if (trimmed.isBlank()) 0 else it.totalResults,
@@ -116,10 +120,13 @@ class SearchViewModel(
         }
 
         debounceJob?.cancel()
-        if (trimmed.length >= 2) {
+        loadMoreJob?.cancel()
+        if (trimmed.isBlank()) {
+            searchJob?.cancel()
+        } else if (trimmed.length >= 2) {
             debounceJob = viewModelScope.launch {
                 delay(400L)
-                executeSearch(trimmed, saveToHistory = false, forceRefresh = false)
+                launchSearch(trimmed, saveToHistory = false, forceRefresh = false)
             }
         }
     }
@@ -128,21 +135,30 @@ class SearchViewModel(
         val trimmed = rawQuery.trim()
         if (trimmed.isBlank()) return
         debounceJob?.cancel()
-        _uiState.update { it.copy(query = trimmed, suggestions = emptyList()) }
-        viewModelScope.launch {
-            executeSearch(trimmed, saveToHistory = true, forceRefresh = forceRefresh)
-        }
+        loadMoreJob?.cancel()
+        _uiState.update { it.copy(query = trimmed, suggestions = emptyList(), isLoadingMore = false) }
+        launchSearch(trimmed, saveToHistory = true, forceRefresh = forceRefresh)
     }
 
     fun setRegionFilter(region: RegionFilter) {
         if (_uiState.value.regionFilter == region) return
-        _uiState.update { it.copy(regionFilter = region) }
+        debounceJob?.cancel()
+        loadMoreJob?.cancel()
+        _uiState.update { it.copy(regionFilter = region, isLoadingMore = false) }
         val trimmed = _uiState.value.query.trim()
         if (trimmed.length >= 2) {
-            debounceJob?.cancel()
-            viewModelScope.launch {
-                executeSearch(trimmed, saveToHistory = false, forceRefresh = false)
-            }
+            launchSearch(trimmed, saveToHistory = false, forceRefresh = false)
+        }
+    }
+
+    private fun launchSearch(
+        query: String,
+        saveToHistory: Boolean,
+        forceRefresh: Boolean
+    ) {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            executeSearch(query, saveToHistory = saveToHistory, forceRefresh = forceRefresh)
         }
     }
 
@@ -150,16 +166,22 @@ class SearchViewModel(
         val current = _uiState.value
         val trimmed = current.query.trim()
         if (trimmed.isBlank() || current.isLoadingMore || !current.hasMorePages) return
+        val requestedRegion = current.regionFilter
         val nextPage = current.currentPage + 1
 
-        viewModelScope.launch {
+        loadMoreJob?.cancel()
+        loadMoreJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingMore = true, paginationError = null) }
             val result = articleRepository.searchPosts(
                 query = trimmed,
                 page = nextPage,
                 perPage = 15,
-                regionFilter = current.regionFilter
+                regionFilter = requestedRegion
             )
+            val afterState = _uiState.value
+            if (afterState.query.trim() != trimmed || afterState.regionFilter != requestedRegion) {
+                return@launch
+            }
             result.onSuccess { paged ->
                 _uiState.update { state ->
                     val merged = (state.articleResults + paged.articles).distinctBy { it.id }
@@ -200,14 +222,18 @@ class SearchViewModel(
             analytics.logSearch(query)
         }
 
+        val requestedRegion = _uiState.value.regionFilter
         val matchedCats = findMatchingCategories(query)
         val result = articleRepository.searchPosts(
             query = query,
             page = 1,
             perPage = 15,
-            regionFilter = _uiState.value.regionFilter,
+            regionFilter = requestedRegion,
             forceRefresh = forceRefresh
         )
+        if (_uiState.value.query.trim() != query || _uiState.value.regionFilter != requestedRegion) {
+            return
+        }
         result.onSuccess { paged ->
             _uiState.update {
                 it.copy(

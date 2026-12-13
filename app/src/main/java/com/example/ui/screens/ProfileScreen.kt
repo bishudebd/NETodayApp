@@ -2,9 +2,16 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,8 +28,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
@@ -35,6 +44,8 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -44,6 +55,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
@@ -144,6 +156,7 @@ fun ProfileScreen(
     var authError by remember { mutableStateOf<String?>(null) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showMorningTimePicker by remember { mutableStateOf(false) }
+    var showNotificationCategories by remember { mutableStateOf(false) }
     var permissionDeniedNote by remember { mutableStateOf(false) }
     var pendingPermissionTarget by remember { mutableStateOf<PendingNotificationPermissionTarget?>(null) }
     var tokenCopied by remember { mutableStateOf(false) }
@@ -351,7 +364,7 @@ fun ProfileScreen(
                             if (signedInUser == null) {
                                 Button(
                                     onClick = {
-                                        val activity = context as? Activity ?: return@Button
+                                        val activity = context.findActivity() ?: return@Button
                                         isAuthLoading = true
                                         authError = null
                                         scope.launch {
@@ -931,57 +944,127 @@ fun ProfileScreen(
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            Text(
-                                text = "NOTIFICATION CATEGORIES",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-
                             val categoryTopics = remember {
                                 NotificationTopic.entries.filter { !it.isGeneralDefault }
                             }
-                            categoryTopics.forEachIndexed { idx, topic ->
-                                val isSelected = topic.topicKey in userSettings.notificationTopics
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable(enabled = notificationsActive) {
-                                            onToggleNotificationTopic(topic.topicKey)
-                                        }
-                                        .padding(vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Checkbox(
-                                        checked = isSelected && notificationsActive,
-                                        onCheckedChange = { onToggleNotificationTopic(topic.topicKey) },
-                                        enabled = notificationsActive,
-                                        modifier = Modifier.testTag("topic_checkbox_${topic.topicKey}")
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = topic.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = if (notificationsActive) MaterialTheme.colorScheme.onSurface
-                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                            val selectedCategoryCount = categoryTopics.count {
+                                it.topicKey in userSettings.notificationTopics
+                            }
+
+                            // Collapsible Notification Categories Card (collapsed by default)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                showNotificationCategories = !showNotificationCategories
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                                            .testTag("notification_categories_toggle"),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Tune,
+                                            contentDescription = null,
+                                            tint = if (notificationsActive) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
                                         )
-                                        Text(
-                                            text = topic.description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Notification Categories",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = if (notificationsActive) {
+                                                    "$selectedCategoryCount of ${categoryTopics.size} categories selected"
+                                                } else {
+                                                    "Turn on alerts above to customize categories"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (showNotificationCategories) {
+                                                Icons.Rounded.ExpandLess
+                                            } else {
+                                                Icons.Rounded.ExpandMore
+                                            },
+                                            contentDescription = if (showNotificationCategories) {
+                                                "Hide notification categories"
+                                            } else {
+                                                "Show notification categories"
+                                            },
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(22.dp)
                                         )
                                     }
-                                }
-                                if (idx < categoryTopics.lastIndex) {
-                                    HorizontalDivider(
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                                    )
+
+                                    AnimatedVisibility(
+                                        visible = showNotificationCategories,
+                                        enter = expandVertically() + fadeIn(),
+                                        exit = shrinkVertically() + fadeOut()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp)
+                                                .padding(bottom = 6.dp)
+                                        ) {
+                                            HorizontalDivider(
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                            )
+                                            categoryTopics.forEachIndexed { idx, topic ->
+                                                val isSelected = topic.topicKey in userSettings.notificationTopics
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable(enabled = notificationsActive) {
+                                                            onToggleNotificationTopic(topic.topicKey)
+                                                        }
+                                                        .padding(vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Checkbox(
+                                                        checked = isSelected && notificationsActive,
+                                                        onCheckedChange = { onToggleNotificationTopic(topic.topicKey) },
+                                                        enabled = notificationsActive,
+                                                        modifier = Modifier.testTag("topic_checkbox_${topic.topicKey}")
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = topic.title,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            color = if (notificationsActive) MaterialTheme.colorScheme.onSurface
+                                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                        Text(
+                                                            text = topic.description,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                                if (idx < categoryTopics.lastIndex) {
+                                                    HorizontalDivider(
+                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             Spacer(modifier = Modifier.height(10.dp))
 
                             // Device FCM Token Registration & Offline Topic Sync Status (works without sign-in)
@@ -1262,7 +1345,9 @@ fun ProfileScreen(
             },
             text = {
                 Box(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
                     contentAlignment = Alignment.Center
                 ) {
                     TimePicker(state = timePickerState)
@@ -1370,4 +1455,10 @@ private fun ProfileLinkRow(
             modifier = Modifier.size(20.dp)
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

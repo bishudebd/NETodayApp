@@ -68,7 +68,6 @@ import com.example.ui.components.CategoryIconBadge
 import com.example.ui.components.EditorialArticleListCard
 import com.example.ui.components.EditorialEmptyState
 import com.example.ui.components.EditorialErrorState
-import com.example.ui.components.OfflineCacheNoticeBanner
 import com.example.ui.components.RegionalFilterBar
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -497,12 +496,6 @@ fun SearchScreen(
                     }
                 }
             } else {
-                if (uiState.isOfflineCache) {
-                    item(key = "search_offline") {
-                        OfflineCacheNoticeBanner(modifier = Modifier.padding(horizontal = 0.dp))
-                    }
-                }
-
                 when {
                     uiState.isSearching -> {
                         items(4) { ArticleCardSkeleton() }

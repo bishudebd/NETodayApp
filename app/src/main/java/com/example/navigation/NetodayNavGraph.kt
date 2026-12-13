@@ -136,6 +136,55 @@ fun NetodayAppRoot(
     val deviceRegistrationState by sessionViewModel.deviceRegistrationState.collectAsStateWithLifecycle()
     val unreadNotificationCount by sessionViewModel.unreadNotificationCount.collectAsStateWithLifecycle()
 
+    // Hoist primary tab ViewModels to activity scope so Home, Jobs, Updates & Saved open instantaneously
+    val homeVm: HomeViewModel = viewModel(
+        key = "root_home_vm",
+        factory = viewModelFactory {
+            initializer {
+                HomeViewModel(
+                    articleRepository = container.articleRepository,
+                    bookmarkSyncRepository = container.bookmarkSyncRepository
+                )
+            }
+        }
+    )
+    val jobsVm: CategoryListViewModel = viewModel(
+        key = "root_jobs_hub",
+        factory = viewModelFactory {
+            initializer {
+                CategoryListViewModel(
+                    group = CategoryGroup.JOBS,
+                    initialCategoryKey = NetodayCatalog.jobCategories.first().key,
+                    articleRepository = container.articleRepository,
+                    bookmarkSyncRepository = container.bookmarkSyncRepository,
+                    analytics = container.analytics
+                )
+            }
+        }
+    )
+    val updatesVm: CategoryListViewModel = viewModel(
+        key = "root_updates_hub",
+        factory = viewModelFactory {
+            initializer {
+                CategoryListViewModel(
+                    group = CategoryGroup.EDUCATION,
+                    initialCategoryKey = NetodayCatalog.educationCategories.first().key,
+                    articleRepository = container.articleRepository,
+                    bookmarkSyncRepository = container.bookmarkSyncRepository,
+                    analytics = container.analytics
+                )
+            }
+        }
+    )
+    val savedVm: SavedViewModel = viewModel(
+        key = "root_saved_vm",
+        factory = viewModelFactory {
+            initializer {
+                SavedViewModel(container.bookmarkSyncRepository)
+            }
+        }
+    )
+
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val currentRoute = currentDestination?.route
@@ -382,59 +431,49 @@ fun NetodayAppRoot(
                             enterTransition = {
                                 val target = targetState.destination.route
                                 if (target in topLevelRoutes) {
-                                    fadeIn(animationSpec = tween(200, easing = FastOutSlowInEasing))
+                                    fadeIn(animationSpec = tween(110, easing = FastOutSlowInEasing))
                                 } else {
                                     slideInHorizontally(
-                                        initialOffsetX = { it / 7 },
-                                        animationSpec = tween(250, easing = FastOutSlowInEasing)
-                                    ) + fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))
+                                        initialOffsetX = { it / 8 },
+                                        animationSpec = tween(170, easing = FastOutSlowInEasing)
+                                    ) + fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing))
                                 }
                             },
                             exitTransition = {
                                 val target = targetState.destination.route
                                 if (target in topLevelRoutes) {
-                                    fadeOut(animationSpec = tween(160))
+                                    fadeOut(animationSpec = tween(90))
                                 } else {
                                     slideOutHorizontally(
-                                        targetOffsetX = { -it / 12 },
-                                        animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                    ) + fadeOut(animationSpec = tween(180))
+                                        targetOffsetX = { -it / 14 },
+                                        animationSpec = tween(150, easing = FastOutSlowInEasing)
+                                    ) + fadeOut(animationSpec = tween(120))
                                 }
                             },
                             popEnterTransition = {
                                 val initial = initialState.destination.route
                                 if (initial in topLevelRoutes) {
-                                    fadeIn(animationSpec = tween(200))
+                                    fadeIn(animationSpec = tween(110))
                                 } else {
                                     slideInHorizontally(
-                                        initialOffsetX = { -it / 12 },
-                                        animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                    ) + fadeIn(animationSpec = tween(200))
+                                        initialOffsetX = { -it / 14 },
+                                        animationSpec = tween(160, easing = FastOutSlowInEasing)
+                                    ) + fadeIn(animationSpec = tween(130))
                                 }
                             },
                             popExitTransition = {
                                 val initial = initialState.destination.route
                                 if (initial in topLevelRoutes) {
-                                    fadeOut(animationSpec = tween(160))
+                                    fadeOut(animationSpec = tween(90))
                                 } else {
                                     slideOutHorizontally(
-                                        targetOffsetX = { it / 7 },
-                                        animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                    ) + fadeOut(animationSpec = tween(180))
+                                        targetOffsetX = { it / 8 },
+                                        animationSpec = tween(160, easing = FastOutSlowInEasing)
+                                    ) + fadeOut(animationSpec = tween(130))
                                 }
                             }
                         ) {
                             composable(NetodayRoutes.HOME) {
-                                val homeVm: HomeViewModel = viewModel(
-                                    factory = viewModelFactory {
-                                        initializer {
-                                            HomeViewModel(
-                                                articleRepository = container.articleRepository,
-                                                bookmarkSyncRepository = container.bookmarkSyncRepository
-                                            )
-                                        }
-                                    }
-                                )
                                 HomeScreen(
                                     viewModel = homeVm,
                                     adSlotManager = container.adSlotManager,
@@ -447,20 +486,6 @@ fun NetodayAppRoot(
                             }
 
                         composable(NetodayRoutes.JOBS) {
-                            val jobsVm: CategoryListViewModel = viewModel(
-                                key = "jobs_hub",
-                                factory = viewModelFactory {
-                                    initializer {
-                                        CategoryListViewModel(
-                                            group = CategoryGroup.JOBS,
-                                            initialCategoryKey = NetodayCatalog.jobCategories.first().key,
-                                            articleRepository = container.articleRepository,
-                                            bookmarkSyncRepository = container.bookmarkSyncRepository,
-                                            analytics = container.analytics
-                                        )
-                                    }
-                                }
-                            )
                             CategoryHubScreen(
                                 hubTitle = "Government Jobs",
                                 hubSubtitle = "Tripura, Northeast, Central, Banking, UPSC, SSC & more",
@@ -472,20 +497,6 @@ fun NetodayAppRoot(
                         }
 
                         composable(NetodayRoutes.UPDATES) {
-                            val updatesVm: CategoryListViewModel = viewModel(
-                                key = "updates_hub",
-                                factory = viewModelFactory {
-                                    initializer {
-                                        CategoryListViewModel(
-                                            group = CategoryGroup.EDUCATION,
-                                            initialCategoryKey = NetodayCatalog.educationCategories.first().key,
-                                            articleRepository = container.articleRepository,
-                                            bookmarkSyncRepository = container.bookmarkSyncRepository,
-                                            analytics = container.analytics
-                                        )
-                                    }
-                                }
-                            )
                             CategoryHubScreen(
                                 hubTitle = "Education & Exam Updates",
                                 hubSubtitle = "Admit cards, results, syllabus, PYQs & scholarships",
@@ -497,13 +508,6 @@ fun NetodayAppRoot(
                         }
 
                         composable(NetodayRoutes.SAVED) {
-                            val savedVm: SavedViewModel = viewModel(
-                                factory = viewModelFactory {
-                                    initializer {
-                                        SavedViewModel(container.bookmarkSyncRepository)
-                                    }
-                                }
-                            )
                             SavedScreen(
                                 viewModel = savedVm,
                                 signedInUser = signedInUser,
