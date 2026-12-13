@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +72,8 @@ import com.example.ui.components.EditorialErrorState
 import com.example.ui.components.OfflineCacheNoticeBanner
 import com.example.ui.components.RegionalFilterBar
 import com.example.ui.components.categoryColorsFor
+import com.example.ui.components.pressScale
+import com.example.ui.components.rememberPressInteractionSource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -259,13 +266,20 @@ fun CategoryHubScreen(
             onRefresh = { viewModel.refresh() },
             modifier = Modifier.fillMaxSize()
         ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (showAllCategoriesGrid) {
+            AnimatedContent(
+                targetState = showAllCategoriesGrid,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(210)) togetherWith fadeOut(animationSpec = tween(160))
+                },
+                label = "category_hub_mode"
+            ) { isGridMode ->
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (isGridMode) {
                     item(key = "directory_heading") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -408,7 +422,8 @@ fun CategoryHubScreen(
                                     article = article,
                                     isBookmarked = article.id in bookmarkedIds,
                                     onClick = { onArticleClick(article.id) },
-                                    onBookmarkClick = { viewModel.toggleBookmark(article) }
+                                    onBookmarkClick = { viewModel.toggleBookmark(article) },
+                                    modifier = Modifier.animateItem()
                                 )
                             }
                             if (uiState.hasMorePages || uiState.paginationError != null) {
@@ -455,6 +470,7 @@ fun CategoryHubScreen(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -465,12 +481,16 @@ private fun CategoryDirectoryGridCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interactionSource = rememberPressInteractionSource()
     Surface(
         onClick = onClick,
-        modifier = modifier.testTag("directory_card_${category.key}"),
-        shape = RoundedCornerShape(16.dp),
+        interactionSource = interactionSource,
+        modifier = modifier
+            .pressScale(interactionSource, pressedScale = 0.965f)
+            .testTag("directory_card_${category.key}"),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
         shadowElevation = 1.dp
     ) {
         Column(

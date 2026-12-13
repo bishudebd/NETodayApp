@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -17,8 +20,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,9 +43,9 @@ fun RegionalFilterBar(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
     ) {
         Row(
             modifier = Modifier
@@ -56,25 +61,49 @@ fun RegionalFilterBar(
                     RegionFilter.TRIPURA -> Icons.Rounded.LocationOn
                     RegionFilter.NORTHEAST -> Icons.Rounded.Explore
                 }
+                val interactionSource = rememberPressInteractionSource()
+                val containerColor by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    animationSpec = tween(durationMillis = 210),
+                    label = "region_bg_${region.key}"
+                )
+                val iconTint by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.secondary,
+                    animationSpec = tween(durationMillis = 210),
+                    label = "region_icon_${region.key}"
+                )
+                val textColor by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = tween(durationMillis = 210),
+                    label = "region_text_${region.key}"
+                )
+                val elevation by animateDpAsState(
+                    targetValue = if (selected) 2.dp else 0.dp,
+                    animationSpec = tween(durationMillis = 210),
+                    label = "region_elev_${region.key}"
+                )
+
                 Surface(
                     onClick = { onSelectRegion(region) },
+                    interactionSource = interactionSource,
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 42.dp)
+                        .heightIn(min = 44.dp)
+                        .pressScale(interactionSource, pressedScale = 0.96f)
                         .testTag("${testTagPrefix}_${region.key}"),
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0f),
-                    shadowElevation = if (selected) 1.dp else 0.dp
+                    shape = RoundedCornerShape(12.dp),
+                    color = containerColor,
+                    shadowElevation = elevation
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.secondary,
+                            tint = iconTint,
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
@@ -82,7 +111,7 @@ fun RegionalFilterBar(
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
                             ),
-                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = textColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

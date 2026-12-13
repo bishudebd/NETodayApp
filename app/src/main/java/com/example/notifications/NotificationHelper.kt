@@ -38,10 +38,15 @@ object NotificationHelper {
     const val EXTRA_NOTIFICATION_TYPE = "extra_notification_type"
     const val EXTRA_NOTIFICATION_TIMESTAMP = "extra_notification_timestamp"
     const val EXTRA_EVENT_ID = "extra_event_id"
+    const val EXTRA_OPEN_HOME = "extra_open_home"
+    const val EXTRA_FROM_MORNING_NOTIFICATION = "extra_from_morning_notification"
 
     const val CHANNEL_JOBS = "netoday_job_alerts"
     const val CHANNEL_EXAMS = "netoday_exam_alerts"
     const val CHANNEL_ANNOUNCEMENTS = "netoday_announcements"
+    const val CHANNEL_MORNING = "netoday_morning_briefing"
+
+    private const val MORNING_NOTIFICATION_ID = 808001
 
     fun ensureNotificationChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -76,8 +81,18 @@ object NotificationHelper {
                 enableVibration(true)
             }
 
+            val morningChannel = NotificationChannel(
+                CHANNEL_MORNING,
+                context.getString(R.string.morning_notification_channel_name),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = context.getString(R.string.morning_notification_channel_desc)
+                enableVibration(true)
+                enableLights(true)
+            }
+
             manager.createNotificationChannels(
-                listOf(jobsChannel, examsChannel, announcementsChannel)
+                listOf(jobsChannel, examsChannel, announcementsChannel, morningChannel)
             )
         }
     }
@@ -259,6 +274,63 @@ object NotificationHelper {
             NotificationManagerCompat.from(context).notify(notificationId, builder.build())
         } catch (e: SecurityException) {
             Log.w(TAG, "Unable to show notification due to missing permission", e)
+        }
+    }
+
+    /**
+     * Displays the daily morning briefing notification with the NEToday icon and a PendingIntent
+     * that opens the NEToday homepage directly.
+     */
+    fun showMorningBriefingNotification(context: Context) {
+        ensureNotificationChannel(context)
+        if (!hasNotificationPermission(context)) {
+            Log.w(TAG, "Skipping morning notification display: POST_NOTIFICATIONS permission not granted")
+            return
+        }
+
+        val title = context.getString(R.string.morning_notification_title)
+        val message = context.getString(R.string.morning_notification_message)
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_MAIN
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_FROM_NOTIFICATION, true)
+            putExtra(EXTRA_FROM_MORNING_NOTIFICATION, true)
+            putExtra(EXTRA_OPEN_HOME, true)
+        }
+
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            MORNING_NOTIFICATION_ID,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val brandColor = ContextCompat.getColor(context, R.color.netoday_notification_accent)
+        val largeBrandIcon = runCatching {
+            BitmapFactory.decodeResource(context.resources, R.drawable.ic_launcher_foreground_logo)
+        }.getOrNull()
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_MORNING)
+            .setSmallIcon(R.drawable.ic_stat_netoday)
+            .setColor(brandColor)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+
+        if (largeBrandIcon != null) {
+            builder.setLargeIcon(largeBrandIcon)
+        }
+
+        try {
+            NotificationManagerCompat.from(context).notify(MORNING_NOTIFICATION_ID, builder.build())
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Unable to show morning notification due to missing permission", e)
         }
     }
 

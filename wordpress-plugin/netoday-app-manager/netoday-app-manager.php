@@ -3,7 +3,7 @@
  * Plugin Name:       NEToday App Manager
  * Plugin URI:        https://netoday.in/
  * Description:       Production Firebase Cloud Messaging (HTTP v1) push notification manager for the NEToday Android app (in.netoday.app). Supports automatic new-post & meaningful-update alerts, duplicate protection, 10 category topics + general topic, post-editor controls, live preview, test pushes, and real delivery logs.
- * Version:           2.2.0
+ * Version:           2.3.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            NEToday Editorial Engineering
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-define( 'NETODAY_AM_VERSION', '2.2.0' );
+define( 'NETODAY_AM_VERSION', '2.3.0' );
 define( 'NETODAY_AM_PLUGIN_FILE', __FILE__ );
 define( 'NETODAY_AM_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'NETODAY_AM_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

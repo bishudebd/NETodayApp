@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.rounded.WbSunny
 import com.example.R
 import com.example.ads.AdPlacement
 import com.example.ads.AdSlotManager
@@ -55,6 +61,8 @@ import com.example.domain.model.Article
 import com.example.domain.model.HomeLayoutStyle
 import com.example.domain.model.NetodayCatalog
 import com.example.domain.model.RegionFilter
+import com.example.domain.model.SignedInUser
+import com.example.notifications.MorningScheduleCalculator
 import com.example.presentation.HomeUiState
 import com.example.presentation.HomeViewModel
 import com.example.ui.components.ArticleCardSkeleton
@@ -65,6 +73,7 @@ import com.example.ui.components.OfflineCacheNoticeBanner
 import com.example.ui.components.OptionalAdSlot
 import com.example.ui.components.RegionalFilterBar
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,7 +84,8 @@ fun HomeScreen(
     onArticleClick: (Long) -> Unit,
     onCategoryClick: (String) -> Unit,
     modifier: Modifier = Modifier,
-    homeLayoutStyle: HomeLayoutStyle = HomeLayoutStyle.BENTO
+    homeLayoutStyle: HomeLayoutStyle = HomeLayoutStyle.BENTO,
+    signedInUser: SignedInUser? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val bookmarkedIds by viewModel.bookmarkedIds.collectAsStateWithLifecycle()
@@ -131,10 +141,6 @@ fun HomeScreen(
         listOf("tripura-govt-jobs", "admit-cards", "exam-results", "central-govt-jobs")
             .mapNotNull { NetodayCatalog.findByKey(it) }
     }
-    val bentoMoreChips = remember {
-        listOf("northeast-govt-jobs", "banking-jobs", "scholarships", "education-updates")
-            .mapNotNull { NetodayCatalog.findByKey(it) }
-    }
 
     Column(
         modifier = modifier
@@ -168,6 +174,18 @@ fun HomeScreen(
                         if (homeLayoutStyle == HomeLayoutStyle.TABS) 0.dp else 14.dp
                     )
                 ) {
+                    item(key = "home_welcome_banner") {
+                        HomeWelcomeBanner(
+                            firstName = signedInUser?.displayName,
+                            latestCount = uiState.latestArticles.size,
+                            modifier = Modifier.padding(
+                                start = 16.dp,
+                                end = 16.dp,
+                                bottom = if (homeLayoutStyle == HomeLayoutStyle.TABS) 10.dp else 0.dp
+                            )
+                        )
+                    }
+
                     // Layout-specific top controls
                     when (homeLayoutStyle) {
                         HomeLayoutStyle.MINIMAL -> {
@@ -193,28 +211,6 @@ fun HomeScreen(
                                     onCategoryClick = onCategoryClick,
                                     modifier = Modifier.padding(horizontal = 16.dp)
                                 )
-                            }
-                            item(key = "bento_more_chips") {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    items(bentoMoreChips, key = { "bm_${it.key}" }) { cat ->
-                                        Surface(
-                                            onClick = { onCategoryClick(cat.key) },
-                                            shape = RoundedCornerShape(18.dp),
-                                            color = MaterialTheme.colorScheme.surface,
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                        ) {
-                                            Text(
-                                                text = cat.shortTitle,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
-                                            )
-                                        }
-                                    }
-                                }
                             }
                         }
 
@@ -318,7 +314,17 @@ fun HomeScreen(
             }
 
             // Floating pill when newly published WordPress posts arrive automatically
-            if (uiState.newlyPublishedCount > 0) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = uiState.newlyPublishedCount > 0,
+                enter = slideInVertically(
+                    initialOffsetY = { -it },
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f)
+                ) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 12.dp)
+            ) {
                 Surface(
                     onClick = {
                         viewModel.dismissNewArticlesBanner()
@@ -327,10 +333,7 @@ fun HomeScreen(
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.primary,
                     shadowElevation = 6.dp,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 12.dp)
-                        .testTag("new_articles_pill")
+                    modifier = Modifier.testTag("new_articles_pill")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -365,7 +368,6 @@ private fun resolveArticlesForLayout(
     return when (tab) {
         DemoTabFilter.ADMIT_CARDS -> uiState.admitCards.ifEmpty { uiState.latestArticles }
         DemoTabFilter.RESULTS -> uiState.examResults.ifEmpty { uiState.latestArticles }
-        DemoTabFilter.SCHOLARSHIPS -> uiState.scholarships.ifEmpty { uiState.latestArticles }
         else -> uiState.latestArticles
     }
 }
@@ -410,7 +412,9 @@ private fun LazyListScope.renderMinimalFeed(
             isBookmarked = article.id in bookmarkedIds,
             onClick = { onArticleClick(article.id) },
             onBookmarkClick = { onBookmarkClick(article) },
-            modifier = Modifier.padding(horizontal = 16.dp)
+            modifier = Modifier
+                .animateItem()
+                .padding(horizontal = 16.dp)
         )
     }
 
@@ -439,7 +443,9 @@ private fun LazyListScope.renderBentoFeed(
             isBookmarked = lead.id in bookmarkedIds,
             onClick = { onArticleClick(lead.id) },
             onBookmarkClick = { onBookmarkClick(lead) },
-            modifier = Modifier.padding(horizontal = 16.dp)
+            modifier = Modifier
+                .animateItem()
+                .padding(horizontal = 16.dp)
         )
     }
 
@@ -458,7 +464,9 @@ private fun LazyListScope.renderBentoFeed(
             isBookmarked = article.id in bookmarkedIds,
             onClick = { onArticleClick(article.id) },
             onBookmarkClick = { onBookmarkClick(article) },
-            modifier = Modifier.padding(horizontal = 16.dp)
+            modifier = Modifier
+                .animateItem()
+                .padding(horizontal = 16.dp)
         )
     }
 
@@ -517,7 +525,8 @@ private fun LazyListScope.renderTabsFeed(
             article = article,
             isBookmarked = article.id in bookmarkedIds,
             onClick = { onArticleClick(article.id) },
-            onBookmarkClick = { onBookmarkClick(article) }
+            onBookmarkClick = { onBookmarkClick(article) },
+            modifier = Modifier.animateItem()
         )
     }
 
@@ -569,6 +578,83 @@ private fun HomeLoadMoreFooter(
                     if (paginationError != null) "Retry Loading More"
                     else "Load More Updates"
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeWelcomeBanner(
+    firstName: String?,
+    latestCount: Int,
+    modifier: Modifier = Modifier
+) {
+    val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+    val (greetingTitle, greetingSubtitle) = remember(currentHour, firstName) {
+        MorningScheduleCalculator.greetingForHour(
+            hourOfDay = currentHour,
+            firstName = firstName
+        )
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("home_welcome_banner"),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.WbSunny,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = greetingTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = greetingSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2
+                )
+            }
+            if (latestCount > 0) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Text(
+                        text = "$latestCount live",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
             }
         }
     }

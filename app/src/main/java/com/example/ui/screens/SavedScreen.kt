@@ -350,7 +350,7 @@ fun SavedScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "CLOUD BACKUP",
+                                        text = "OPTIONAL CLOUD BACKUP",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.secondary
                                     )
@@ -360,7 +360,7 @@ fun SavedScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Sign in with Google to keep your saved jobs & exam alerts backed up.",
+                                        text = "Login is not required — bookmarks stay saved on this device. Sign in with Google anytime to back them up.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

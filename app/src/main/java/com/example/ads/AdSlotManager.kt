@@ -35,10 +35,12 @@ class AdSlotManager(
     private val articleOpenCounter = AtomicInteger(0)
     private val lastInterstitialShownAt = AtomicLong(0L)
 
-    fun isPlacementEnabled(placement: AdPlacement): Boolean = when (placement) {
-        AdPlacement.HOME_BANNER, AdPlacement.ARTICLE_BOTTOM_BANNER -> config.isBannerConfigured
-        AdPlacement.FEED_NATIVE -> config.isNativeConfigured
-        AdPlacement.INTERSTITIAL_ARTICLE_OPEN -> config.isInterstitialConfigured
+    fun isPlacementEnabled(placement: AdPlacement): Boolean {
+        return when (placement) {
+            AdPlacement.HOME_BANNER, AdPlacement.ARTICLE_BOTTOM_BANNER -> config.isBannerConfigured
+            AdPlacement.FEED_NATIVE -> config.isNativeConfigured
+            AdPlacement.INTERSTITIAL_ARTICLE_OPEN -> config.isInterstitialConfigured
+        }
     }
 
     /**

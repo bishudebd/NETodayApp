@@ -80,7 +80,7 @@ class DeviceRegistrationRepository(
 
         val topicsSynced = topicSyncProvider(
             settings.notificationsEnabled,
-            settings.notificationTopics
+            settings.effectiveNotificationTopics()
         )
         store.setPendingTopicSync(!topicsSynced || token == null)
 
@@ -143,7 +143,7 @@ class DeviceRegistrationRepository(
 
         val topicsSynced = topicSyncProvider(
             settings.notificationsEnabled,
-            settings.notificationTopics
+            settings.effectiveNotificationTopics()
         )
         store.setPendingTopicSync(!topicsSynced)
 
@@ -195,7 +195,7 @@ class DeviceRegistrationRepository(
         force: Boolean
     ): Boolean {
         val activeTopics = if (settings.notificationsEnabled) {
-            NotificationTopic.normalizeTopics(settings.notificationTopics).sorted()
+            NotificationTopic.normalizeTopics(settings.effectiveNotificationTopics()).sorted()
         } else {
             emptyList()
         }

@@ -539,14 +539,17 @@ fun EditorialArticleListCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val interactionSource = rememberPressInteractionSource()
     Card(
         onClick = onClick,
+        interactionSource = interactionSource,
         modifier = modifier
             .fillMaxWidth()
+            .pressScale(interactionSource, pressedScale = 0.985f)
             .testTag("article_card_${article.id}"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -662,24 +665,12 @@ fun EditorialArticleListCard(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onBookmarkClick)
-                            .testTag("bookmark_button_${article.id}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
-                            contentDescription = stringResource(
-                                if (isBookmarked) R.string.action_unbookmark else R.string.action_bookmark
-                            ),
-                            tint = if (isBookmarked) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    AnimatedBookmarkButton(
+                        isBookmarked = isBookmarked,
+                        onClick = onBookmarkClick,
+                        activeTint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.testTag("bookmark_button_${article.id}")
+                    )
                 }
             }
         }

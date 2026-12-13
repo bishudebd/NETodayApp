@@ -76,7 +76,7 @@ class SessionViewModel(
             bookmarkSyncRepository.registerDeviceTokenAndTopics()
         }
 
-        // Automatically replay pending offline topic changes & token registration when connectivity returns
+        // Automatically replay pending offline topic changes & token registration on reconnect
         viewModelScope.launch {
             networkReconnectMonitor.observeOnlineState().collect { isOnline ->
                 if (isOnline) {
@@ -186,6 +186,26 @@ class SessionViewModel(
     fun setNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             bookmarkSyncRepository.updateSettings { it.copy(notificationsEnabled = enabled) }
+        }
+    }
+
+    fun setMorningNotificationEnabled(context: Context, enabled: Boolean) {
+        viewModelScope.launch {
+            bookmarkSyncRepository.setMorningNotificationEnabled(enabled)
+            com.example.notifications.MorningNotificationScheduler.syncFromPreferences(context.applicationContext)
+        }
+    }
+
+    fun setMorningNotificationTime(context: Context, hour: Int, minute: Int) {
+        viewModelScope.launch {
+            bookmarkSyncRepository.setMorningNotificationTime(hour, minute)
+            com.example.notifications.MorningNotificationScheduler.syncFromPreferences(context.applicationContext)
+        }
+    }
+
+    fun setBreakingNewsAlertsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            bookmarkSyncRepository.setBreakingNewsAlertsEnabled(enabled)
         }
     }
 

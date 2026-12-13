@@ -154,13 +154,13 @@ private fun HeadingBlock(
             text = block.text,
             style = if (block.level <= 2) {
                 MaterialTheme.typography.headlineSmall.copy(
-                    fontSize = (19f * fontScale).sp,
-                    lineHeight = (25.5f * fontScale).sp
+                    fontSize = (17.5f * fontScale).sp,
+                    lineHeight = (23.5f * fontScale).sp
                 )
             } else {
                 MaterialTheme.typography.titleMedium.copy(
-                    fontSize = (16.5f * fontScale).sp,
-                    lineHeight = (23f * fontScale).sp
+                    fontSize = (15.5f * fontScale).sp,
+                    lineHeight = (21.5f * fontScale).sp
                 )
             },
             color = MaterialTheme.colorScheme.primary

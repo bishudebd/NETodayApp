@@ -4,6 +4,10 @@
     <string name="default_notification_channel_id">netoday_job_alerts</string>
     <string name="notification_channel_name">NEToday Job &amp; Exam Alerts</string>
     <string name="notification_channel_desc">Breaking government job notifications, admit cards, exam results, and scholarship updates.</string>
+    <string name="morning_notification_channel_name">Daily Morning Briefing</string>
+    <string name="morning_notification_channel_desc">One daily morning reminder with the latest Government Jobs, Tripura News, Admit Cards and Results.</string>
+    <string name="morning_notification_title">Good Morning! ☀️</string>
+    <string name="morning_notification_message">Start your day with NEToday. Check the latest Government Jobs, Tripura News, Admit Cards and Results.</string>
 
     <!-- Navigation -->
     <string name="nav_home">Home</string>

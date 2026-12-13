@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -41,6 +42,11 @@ class UserPreferencesStore(context: Context) : DeviceRegistrationStore {
         val PENDING_WP_DEVICE_SYNC = booleanPreferencesKey("pending_wp_device_sync")
         val HAS_PROMPTED_NOTIFICATION_PERMISSION = booleanPreferencesKey("has_prompted_notification_permission")
         val HOME_LAYOUT_STYLE = stringPreferencesKey("home_layout_style")
+        val MORNING_NOTIFICATION_ENABLED = booleanPreferencesKey("morning_notification_enabled")
+        val MORNING_NOTIFICATION_HOUR = intPreferencesKey("morning_notification_hour")
+        val MORNING_NOTIFICATION_MINUTE = intPreferencesKey("morning_notification_minute")
+        val BREAKING_NEWS_ALERTS_ENABLED = booleanPreferencesKey("breaking_news_alerts_enabled")
+        val LAST_MORNING_SENT_DATE = stringPreferencesKey("last_morning_sent_date")
     }
 
     override val settingsFlow: Flow<UserSettings> = dataStore.data.map { prefs ->
@@ -56,7 +62,11 @@ class UserPreferencesStore(context: Context) : DeviceRegistrationStore {
             preferredCategories = prefs[Keys.PREFERRED_CATEGORIES]
                 ?: setOf("tripura-govt-jobs", "central-govt-jobs"),
             notificationTopics = normalizedTopics,
-            homeLayoutStyle = HomeLayoutStyle.fromKey(prefs[Keys.HOME_LAYOUT_STYLE])
+            homeLayoutStyle = HomeLayoutStyle.fromKey(prefs[Keys.HOME_LAYOUT_STYLE]),
+            morningNotificationEnabled = prefs[Keys.MORNING_NOTIFICATION_ENABLED] ?: false,
+            morningNotificationHour = (prefs[Keys.MORNING_NOTIFICATION_HOUR] ?: 8).coerceIn(0, 23),
+            morningNotificationMinute = (prefs[Keys.MORNING_NOTIFICATION_MINUTE] ?: 0).coerceIn(0, 59),
+            breakingNewsAlertsEnabled = prefs[Keys.BREAKING_NEWS_ALERTS_ENABLED] ?: true
         )
     }
 
@@ -152,6 +162,31 @@ class UserPreferencesStore(context: Context) : DeviceRegistrationStore {
 
     suspend fun setNotificationTopics(topics: Set<String>) {
         dataStore.edit { it[Keys.NOTIFICATION_TOPICS] = NotificationTopic.normalizeTopics(topics).take(20).toSet() }
+    }
+
+    suspend fun setMorningNotificationEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.MORNING_NOTIFICATION_ENABLED] = enabled }
+    }
+
+    suspend fun setMorningNotificationTime(hour: Int, minute: Int) {
+        dataStore.edit { prefs ->
+            prefs[Keys.MORNING_NOTIFICATION_HOUR] = hour.coerceIn(0, 23)
+            prefs[Keys.MORNING_NOTIFICATION_MINUTE] = minute.coerceIn(0, 59)
+        }
+    }
+
+    suspend fun setBreakingNewsAlertsEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.BREAKING_NEWS_ALERTS_ENABLED] = enabled }
+    }
+
+    suspend fun getLastMorningSentDate(): String? {
+        return dataStore.data.first()[Keys.LAST_MORNING_SENT_DATE]?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun markMorningSentForDate(localDateKey: String) {
+        val clean = localDateKey.trim().take(16)
+        if (clean.isBlank()) return
+        dataStore.edit { it[Keys.LAST_MORNING_SENT_DATE] = clean }
     }
 
     suspend fun applySyncedSettings(settings: UserSettings) {

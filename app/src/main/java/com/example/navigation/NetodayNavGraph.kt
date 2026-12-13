@@ -1,8 +1,14 @@
 package com.example.navigation
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -14,7 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Campaign
@@ -118,7 +124,9 @@ fun NetodayAppRoot(
     pendingDeepLinkArticleId: Long?,
     onDeepLinkConsumed: () -> Unit,
     pendingDeepLinkCategoryKey: String? = null,
-    onCategoryDeepLinkConsumed: () -> Unit = {}
+    onCategoryDeepLinkConsumed: () -> Unit = {},
+    pendingOpenHomeTrigger: Int = 0,
+    onOpenHomeConsumed: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
@@ -152,6 +160,20 @@ fun NetodayAppRoot(
                 launchSingleTop = true
             }
             onCategoryDeepLinkConsumed()
+        }
+    }
+
+    // Navigate directly to NEToday homepage when tapped from the Daily Morning Notification
+    LaunchedEffect(pendingOpenHomeTrigger) {
+        if (pendingOpenHomeTrigger > 0) {
+            navController.navigate(NetodayRoutes.HOME) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    inclusive = false
+                    saveState = false
+                }
+                launchSingleTop = true
+            }
+            onOpenHomeConsumed()
         }
     }
 
@@ -228,6 +250,14 @@ fun NetodayAppRoot(
                         ) {
                             TopLevelTab.entries.forEach { tab ->
                                 val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
+                                val iconScale by animateFloatAsState(
+                                    targetValue = if (selected) 1.08f else 1f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    ),
+                                    label = "nav_icon_${tab.route}"
+                                )
                                 NavigationBarItem(
                                     selected = selected,
                                     onClick = { navigateToTab(tab.route) },
@@ -235,7 +265,12 @@ fun NetodayAppRoot(
                                         Icon(
                                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                                             contentDescription = tab.label,
-                                            modifier = Modifier.size(22.dp)
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .graphicsLayer {
+                                                    scaleX = iconScale
+                                                    scaleY = iconScale
+                                                }
                                         )
                                     },
                                     label = {
@@ -344,10 +379,50 @@ fun NetodayAppRoot(
                             navController = navController,
                             startDestination = NetodayRoutes.HOME,
                             modifier = Modifier.fillMaxSize(),
-                            enterTransition = { fadeIn(animationSpec = tween(220)) },
-                            exitTransition = { fadeOut(animationSpec = tween(180)) },
-                            popEnterTransition = { fadeIn(animationSpec = tween(200)) },
-                            popExitTransition = { fadeOut(animationSpec = tween(180)) }
+                            enterTransition = {
+                                val target = targetState.destination.route
+                                if (target in topLevelRoutes) {
+                                    fadeIn(animationSpec = tween(200, easing = FastOutSlowInEasing))
+                                } else {
+                                    slideInHorizontally(
+                                        initialOffsetX = { it / 7 },
+                                        animationSpec = tween(250, easing = FastOutSlowInEasing)
+                                    ) + fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))
+                                }
+                            },
+                            exitTransition = {
+                                val target = targetState.destination.route
+                                if (target in topLevelRoutes) {
+                                    fadeOut(animationSpec = tween(160))
+                                } else {
+                                    slideOutHorizontally(
+                                        targetOffsetX = { -it / 12 },
+                                        animationSpec = tween(220, easing = FastOutSlowInEasing)
+                                    ) + fadeOut(animationSpec = tween(180))
+                                }
+                            },
+                            popEnterTransition = {
+                                val initial = initialState.destination.route
+                                if (initial in topLevelRoutes) {
+                                    fadeIn(animationSpec = tween(200))
+                                } else {
+                                    slideInHorizontally(
+                                        initialOffsetX = { -it / 12 },
+                                        animationSpec = tween(220, easing = FastOutSlowInEasing)
+                                    ) + fadeIn(animationSpec = tween(200))
+                                }
+                            },
+                            popExitTransition = {
+                                val initial = initialState.destination.route
+                                if (initial in topLevelRoutes) {
+                                    fadeOut(animationSpec = tween(160))
+                                } else {
+                                    slideOutHorizontally(
+                                        targetOffsetX = { it / 7 },
+                                        animationSpec = tween(220, easing = FastOutSlowInEasing)
+                                    ) + fadeOut(animationSpec = tween(180))
+                                }
+                            }
                         ) {
                             composable(NetodayRoutes.HOME) {
                                 val homeVm: HomeViewModel = viewModel(
@@ -364,6 +439,7 @@ fun NetodayAppRoot(
                                     viewModel = homeVm,
                                     adSlotManager = container.adSlotManager,
                                     homeLayoutStyle = userSettings.homeLayoutStyle,
+                                    signedInUser = signedInUser,
                                     onSearchClick = navigateToSearch,
                                     onArticleClick = navigateToArticle,
                                     onCategoryClick = navigateToCategory
@@ -453,7 +529,16 @@ fun NetodayAppRoot(
                                 onSignOut = { sessionViewModel.signOutSafely(context) },
                                 onToggleDarkMode = { sessionViewModel.setDarkMode(it) },
                                 onToggleNotifications = { sessionViewModel.setNotificationsEnabled(it) },
-                                onToggleNotificationTopic = { sessionViewModel.toggleNotificationTopic(it) }
+                                onToggleNotificationTopic = { sessionViewModel.toggleNotificationTopic(it) },
+                                onToggleMorningNotification = { enabled ->
+                                    sessionViewModel.setMorningNotificationEnabled(context, enabled)
+                                },
+                                onSelectMorningNotificationTime = { hour, minute ->
+                                    sessionViewModel.setMorningNotificationTime(context, hour, minute)
+                                },
+                                onToggleBreakingNewsAlerts = { enabled ->
+                                    sessionViewModel.setBreakingNewsAlertsEnabled(enabled)
+                                }
                             )
                         }
 

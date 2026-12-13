@@ -116,12 +116,28 @@ class NetodayMessagingService : FirebaseMessagingService() {
                             shouldDisplay = false
                             return@withTimeoutOrNull
                         }
+                        val effectiveTopics = settings.effectiveNotificationTopics()
                         val canonicalTopic = NotificationTopic.findByKey(rawTopic)
+                        val categoryTopic = NotificationTopic.findByKey(categoryField)
+
+                        val isBreakingAlert = notificationType == "breaking" ||
+                            (canonicalTopic?.isGeneralDefault == true &&
+                                (categoryTopic == null || categoryTopic.topicKey !in effectiveTopics))
+                        if (!isDirectTokenMessage &&
+                            !isTestMessage &&
+                            isBreakingAlert &&
+                            !settings.breakingNewsAlertsEnabled
+                        ) {
+                            Log.d(TAG, "Suppressing breaking/general notification: user disabled Breaking News Alerts")
+                            shouldDisplay = false
+                            return@withTimeoutOrNull
+                        }
+
                         if (!isDirectTokenMessage &&
                             !isTestMessage &&
                             canonicalTopic != null &&
-                            canonicalTopic.topicKey !in settings.notificationTopics &&
-                            NotificationTopic.GENERAL_TOPIC_KEY !in settings.notificationTopics
+                            canonicalTopic.topicKey !in effectiveTopics &&
+                            NotificationTopic.GENERAL_TOPIC_KEY !in effectiveTopics
                         ) {
                             Log.d(TAG, "Suppressing notification for unsubscribed topic: ${canonicalTopic.topicKey}")
                             shouldDisplay = false

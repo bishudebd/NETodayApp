@@ -27,7 +27,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.ViewQuilt
+import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,6 +53,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +63,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -93,6 +99,7 @@ import com.example.domain.model.SignedInUser
 import com.example.domain.model.UserSettings
 import com.example.firebase.GoogleAuthManager
 import com.example.firebase.GoogleSignInOutcome
+import com.example.notifications.MorningScheduleCalculator
 import com.example.notifications.NotificationHelper
 import com.example.presentation.CloudSyncStatus
 import com.example.ui.theme.VerifiedEmerald
@@ -100,6 +107,12 @@ import com.example.ui.theme.VerifiedEmeraldSoft
 import com.example.utils.UrlValidator
 import kotlinx.coroutines.launch
 
+private enum class PendingNotificationPermissionTarget {
+    MASTER_ALERTS,
+    MORNING_BRIEFING
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     signedInUser: SignedInUser?,
@@ -116,7 +129,10 @@ fun ProfileScreen(
     onRefreshPushRegistration: () -> Unit = {},
     onSelectHomeLayoutStyle: (HomeLayoutStyle) -> Unit = {},
     onOpenAboutApp: () -> Unit = {},
-    onSignOut: (suspend () -> Unit)? = null
+    onSignOut: (suspend () -> Unit)? = null,
+    onToggleMorningNotification: (Boolean) -> Unit = {},
+    onSelectMorningNotificationTime: (Int, Int) -> Unit = { _, _ -> },
+    onToggleBreakingNewsAlerts: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -127,7 +143,9 @@ fun ProfileScreen(
     var isAuthLoading by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showMorningTimePicker by remember { mutableStateOf(false) }
     var permissionDeniedNote by remember { mutableStateOf(false) }
+    var pendingPermissionTarget by remember { mutableStateOf<PendingNotificationPermissionTarget?>(null) }
     var tokenCopied by remember { mutableStateOf(false) }
     var hasOsNotificationPermission by remember {
         mutableStateOf(NotificationHelper.hasNotificationPermission(context))
@@ -151,13 +169,29 @@ fun ProfileScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasOsNotificationPermission = granted
+        val target = pendingPermissionTarget
+        pendingPermissionTarget = null
         if (granted) {
             permissionDeniedNote = false
-            onToggleNotifications(true)
-            onRefreshPushRegistration()
+            when (target) {
+                PendingNotificationPermissionTarget.MORNING_BRIEFING -> {
+                    onToggleMorningNotification(true)
+                }
+                else -> {
+                    onToggleNotifications(true)
+                    onRefreshPushRegistration()
+                }
+            }
         } else {
             permissionDeniedNote = true
-            onToggleNotifications(false)
+            when (target) {
+                PendingNotificationPermissionTarget.MORNING_BRIEFING -> {
+                    onToggleMorningNotification(false)
+                }
+                else -> {
+                    onToggleNotifications(false)
+                }
+            }
         }
     }
 
@@ -299,7 +333,7 @@ fun ProfileScreen(
                                     )
                                     Text(
                                         text = signedInUser?.email
-                                            ?: "Sign in with Google to sync bookmarks & alert preferences",
+                                            ?: "Optional • Use NEToday without login, or sign in with Google to sync bookmarks",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -655,9 +689,8 @@ fun ProfileScreen(
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    val activeTopicCount = if (notificationsActive) {
-                                        NotificationTopic.entries.count { it.topicKey in userSettings.notificationTopics }
-                                    } else 0
+                                    val effectiveTopics = userSettings.effectiveNotificationTopics()
+                                    val activeTopicCount = if (notificationsActive) effectiveTopics.size else 0
                                     Text(
                                         text = when {
                                             permissionDeniedNote && !hasOsNotificationPermission ->
@@ -665,7 +698,7 @@ fun ProfileScreen(
                                             !notificationsActive ->
                                                 "Turn on to receive job & exam push alerts"
                                             else ->
-                                                "$activeTopicCount of ${NotificationTopic.entries.size} FCM alert topics active"
+                                                "$activeTopicCount of ${NotificationTopic.entries.size} alert channels active"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (permissionDeniedNote && !hasOsNotificationPermission) {
@@ -681,6 +714,7 @@ fun ProfileScreen(
                                         if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                             !NotificationHelper.hasNotificationPermission(context)
                                         ) {
+                                            pendingPermissionTarget = PendingNotificationPermissionTarget.MASTER_ALERTS
                                             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                         } else {
                                             permissionDeniedNote = false
@@ -705,7 +739,7 @@ fun ProfileScreen(
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Text(
-                                            text = "Android notifications are currently blocked for NEToday. Allow notifications in system settings to receive instant job & admit card alerts.",
+                                            text = "Android notifications are currently blocked for NEToday. Allow notifications in system settings to receive instant job & morning briefing alerts.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
@@ -732,10 +766,182 @@ fun ProfileScreen(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Spacer(modifier = Modifier.height(12.dp))
 
-                            NotificationTopic.entries.forEachIndexed { idx, topic ->
+                            // Daily Morning Notification Section
+                            val morningActive = userSettings.morningNotificationEnabled && hasOsNotificationPermission
+                            val formattedMorningTime = MorningScheduleCalculator.formatTime12Hour(
+                                hour = userSettings.morningNotificationHour,
+                                minute = userSettings.morningNotificationMinute
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            modifier = Modifier.size(38.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.WbSunny,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Daily Morning Notification",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = if (morningActive) {
+                                                    "Once daily at $formattedMorningTime (local time)"
+                                                } else {
+                                                    "Start your day with Jobs, Tripura News, Admit Cards & Results"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(
+                                            checked = morningActive,
+                                            onCheckedChange = { enable ->
+                                                if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                                    !NotificationHelper.hasNotificationPermission(context)
+                                                ) {
+                                                    pendingPermissionTarget = PendingNotificationPermissionTarget.MORNING_BRIEFING
+                                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                } else {
+                                                    permissionDeniedNote = false
+                                                    onToggleMorningNotification(enable)
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("morning_notification_switch")
+                                        )
+                                    }
+
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                    )
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { showMorningTimePicker = true }
+                                            .padding(vertical = 4.dp)
+                                            .testTag("morning_time_picker_row"),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AccessTime,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Preferred Morning Time",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "Adapts automatically to your local timezone",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                            )
+                                        ) {
+                                            Text(
+                                                text = formattedMorningTime,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            // Breaking News Alerts Toggle
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Campaign,
+                                    contentDescription = null,
+                                    tint = if (notificationsActive) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Breaking News Alerts",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (notificationsActive) MaterialTheme.colorScheme.onSurface
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "Urgent exam notices, results & important Northeast updates",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = userSettings.breakingNewsAlertsEnabled && notificationsActive,
+                                    onCheckedChange = { onToggleBreakingNewsAlerts(it) },
+                                    enabled = notificationsActive,
+                                    modifier = Modifier.testTag("breaking_news_switch")
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Text(
+                                text = "NOTIFICATION CATEGORIES",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            val categoryTopics = remember {
+                                NotificationTopic.entries.filter { !it.isGeneralDefault }
+                            }
+                            categoryTopics.forEachIndexed { idx, topic ->
                                 val isSelected = topic.topicKey in userSettings.notificationTopics
                                 Row(
                                     modifier = Modifier
@@ -767,7 +973,7 @@ fun ProfileScreen(
                                         )
                                     }
                                 }
-                                if (idx < NotificationTopic.entries.lastIndex) {
+                                if (idx < categoryTopics.lastIndex) {
                                     HorizontalDivider(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                                     )
@@ -1038,6 +1244,47 @@ fun ProfileScreen(
                 }
             }
         }
+    }
+
+    if (showMorningTimePicker) {
+        val timePickerState = rememberTimePickerState(
+            initialHour = userSettings.morningNotificationHour,
+            initialMinute = userSettings.morningNotificationMinute,
+            is24Hour = false
+        )
+        AlertDialog(
+            onDismissRequest = { showMorningTimePicker = false },
+            title = {
+                Text(
+                    text = "Morning Notification Time",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    TimePicker(state = timePickerState)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSelectMorningNotificationTime(timePickerState.hour, timePickerState.minute)
+                        showMorningTimePicker = false
+                    },
+                    modifier = Modifier.testTag("morning_time_picker_confirm")
+                ) {
+                    Text("Save Time")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMorningTimePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showPrivacyDialog) {

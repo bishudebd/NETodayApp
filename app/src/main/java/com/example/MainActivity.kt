@@ -23,6 +23,7 @@ import com.example.di.AppContainer
 import com.example.firebase.GoogleAuthManager
 import com.example.navigation.NetodayAppRoot
 import com.example.notifications.DeepLinkParser
+import com.example.notifications.MorningScheduleCalculator
 import com.example.notifications.NetodayDeepLink
 import com.example.notifications.NotificationHelper
 import com.example.presentation.SessionViewModel
@@ -35,6 +36,7 @@ class MainActivity : ComponentActivity() {
 
     private var pendingDeepLinkArticleId by mutableStateOf<Long?>(null)
     private var pendingDeepLinkCategoryKey by mutableStateOf<String?>(null)
+    private var pendingOpenHomeTrigger by mutableStateOf(0)
     private var launchedFromNotification by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,7 +98,9 @@ class MainActivity : ComponentActivity() {
                         pendingDeepLinkArticleId = pendingDeepLinkArticleId,
                         onDeepLinkConsumed = { pendingDeepLinkArticleId = null },
                         pendingDeepLinkCategoryKey = pendingDeepLinkCategoryKey,
-                        onCategoryDeepLinkConsumed = { pendingDeepLinkCategoryKey = null }
+                        onCategoryDeepLinkConsumed = { pendingDeepLinkCategoryKey = null },
+                        pendingOpenHomeTrigger = pendingOpenHomeTrigger,
+                        onOpenHomeConsumed = { pendingOpenHomeTrigger = 0 }
                     )
 
                     NetodaySplashOverlay(
@@ -120,13 +124,30 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return
         val deepLink = DeepLinkParser.parseFromIntent(intent)
 
+        val isFromMorningNotification = intent.getBooleanExtra(
+            NotificationHelper.EXTRA_FROM_MORNING_NOTIFICATION,
+            false
+        )
+        val shouldOpenHome = intent.getBooleanExtra(NotificationHelper.EXTRA_OPEN_HOME, false)
         val isFromNotification = intent.getBooleanExtra(NotificationHelper.EXTRA_FROM_NOTIFICATION, false) ||
+            isFromMorningNotification ||
             intent.hasExtra("google.message_id") ||
             intent.hasExtra("event_id") ||
             intent.hasExtra("notification_type")
 
         if (isFromNotification) {
             launchedFromNotification = true
+        }
+
+        if (isFromMorningNotification || shouldOpenHome) {
+            pendingOpenHomeTrigger += 1
+            if (isFromMorningNotification) {
+                lifecycleScope.launch {
+                    val todayKey = MorningScheduleCalculator.formatLocalDateKey(System.currentTimeMillis())
+                    appContainer.notificationHistoryRepository.markAsRead("morning_$todayKey")
+                }
+            }
+            return
         }
 
         val topic = intent.getStringExtra(NotificationHelper.EXTRA_NOTIFICATION_TOPIC)

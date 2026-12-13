@@ -102,7 +102,7 @@ class BookmarkSyncRepository(
             }
             val topicsSynced = NotificationHelper.syncTopicSubscriptions(
                 notificationsEnabled = current.notificationsEnabled,
-                selectedTopicKeys = current.notificationTopics
+                selectedTopicKeys = current.effectiveNotificationTopics()
             )
             preferencesStore.setPendingTopicSync(!topicsSynced || token.isNullOrBlank())
             DeviceRegistrationOutcome(
@@ -144,6 +144,28 @@ class BookmarkSyncRepository(
         preferencesStore.setHomeLayoutStyle(style)
     }
 
+    suspend fun setMorningNotificationEnabled(enabled: Boolean) {
+        preferencesStore.setMorningNotificationEnabled(enabled)
+    }
+
+    suspend fun setMorningNotificationTime(hour: Int, minute: Int) {
+        preferencesStore.setMorningNotificationTime(hour, minute)
+    }
+
+    suspend fun setBreakingNewsAlertsEnabled(enabled: Boolean) {
+        preferencesStore.setBreakingNewsAlertsEnabled(enabled)
+        val updated = preferencesStore.settingsFlow.first()
+        if (deviceRegistrationRepository != null) {
+            deviceRegistrationRepository.registerCurrentDevice(forceWordPressSync = false)
+        } else {
+            val topicsSynced = NotificationHelper.syncTopicSubscriptions(
+                notificationsEnabled = updated.notificationsEnabled,
+                selectedTopicKeys = updated.effectiveNotificationTopics()
+            )
+            preferencesStore.setPendingTopicSync(!topicsSynced)
+        }
+    }
+
     suspend fun updateSettings(transform: (UserSettings) -> UserSettings): UserSettings {
         val current = preferencesStore.settingsFlow.first()
         val updated = transform(current)
@@ -154,7 +176,7 @@ class BookmarkSyncRepository(
         } else {
             val topicsSynced = NotificationHelper.syncTopicSubscriptions(
                 notificationsEnabled = updated.notificationsEnabled,
-                selectedTopicKeys = updated.notificationTopics
+                selectedTopicKeys = updated.effectiveNotificationTopics()
             )
             preferencesStore.setPendingTopicSync(!topicsSynced)
         }
@@ -222,7 +244,7 @@ class BookmarkSyncRepository(
 
         val topicsSynced = NotificationHelper.syncTopicSubscriptions(
             notificationsEnabled = localSettings.notificationsEnabled,
-            selectedTopicKeys = localSettings.notificationTopics
+            selectedTopicKeys = localSettings.effectiveNotificationTopics()
         )
         preferencesStore.setPendingTopicSync(!topicsSynced)
         return Result.success(Unit)
@@ -256,9 +278,10 @@ class BookmarkSyncRepository(
                         notificationTopics = doc.notificationTopics.toSet()
                     )
                     preferencesStore.applySyncedSettings(synced)
+                    val localAfterSync = preferencesStore.settingsFlow.first()
                     val topicsSynced = NotificationHelper.syncTopicSubscriptions(
-                        notificationsEnabled = synced.notificationsEnabled,
-                        selectedTopicKeys = synced.notificationTopics
+                        notificationsEnabled = localAfterSync.notificationsEnabled,
+                        selectedTopicKeys = localAfterSync.effectiveNotificationTopics()
                     )
                     preferencesStore.setPendingTopicSync(!topicsSynced)
                     onSynced()

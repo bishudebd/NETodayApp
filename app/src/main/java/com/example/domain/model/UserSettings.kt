@@ -20,8 +20,26 @@ data class UserSettings(
     val notificationsEnabled: Boolean = false,
     val preferredCategories: Set<String> = setOf("tripura-govt-jobs", "central-govt-jobs"),
     val notificationTopics: Set<String> = NotificationTopic.defaultTopicKeys,
-    val homeLayoutStyle: HomeLayoutStyle = HomeLayoutStyle.BENTO
-)
+    val homeLayoutStyle: HomeLayoutStyle = HomeLayoutStyle.BENTO,
+    val morningNotificationEnabled: Boolean = false,
+    val morningNotificationHour: Int = 8,
+    val morningNotificationMinute: Int = 0,
+    val breakingNewsAlertsEnabled: Boolean = true
+) {
+    /**
+     * Returns the effective FCM topic set taking into account the Breaking News Alerts toggle.
+     * Disabling breaking news unsubscribes from the general `netoday-all-updates` feed while
+     * preserving category-specific alerts selected by the user.
+     */
+    fun effectiveNotificationTopics(): Set<String> {
+        val normalized = NotificationTopic.normalizeTopics(notificationTopics)
+        return if (breakingNewsAlertsEnabled) {
+            normalized
+        } else {
+            normalized - NotificationTopic.GENERAL_TOPIC_KEY
+        }
+    }
+}
 
 data class SignedInUser(
     val uid: String,

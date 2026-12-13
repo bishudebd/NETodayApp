@@ -7,8 +7,13 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.di.AppContainer
+import com.example.notifications.MorningNotificationScheduler
 import com.example.notifications.NotificationHelper
 import com.google.firebase.FirebaseApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -16,12 +21,21 @@ class NetodayApp : Application(), ImageLoaderFactory {
     lateinit var container: AppContainer
         private set
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
         ensureFirebaseInitialized()
         NotificationHelper.ensureNotificationChannel(this)
         NotificationHelper.enableFcmAutoInit()
         container = AppContainer(this)
+        appScope.launch {
+            runCatching {
+                MorningNotificationScheduler.syncFromPreferences(this@NetodayApp)
+            }.onFailure { err ->
+                Log.w(TAG, "Morning notification schedule sync skipped: ${err.message}")
+            }
+        }
     }
 
     private fun ensureFirebaseInitialized() {

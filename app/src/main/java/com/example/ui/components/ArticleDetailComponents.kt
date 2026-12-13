@@ -171,9 +171,10 @@ fun ArticleHeader(
 ) {
     Text(
         text = title,
-        style = MaterialTheme.typography.headlineLarge.copy(
-            fontSize = (24f * fontScale).sp,
-            lineHeight = (31.5f * fontScale).sp,
+        style = MaterialTheme.typography.headlineSmall.copy(
+            fontSize = (20f * fontScale).sp,
+            lineHeight = (27f * fontScale).sp,
+            letterSpacing = (-0.25).sp,
             fontWeight = FontWeight.Bold
         ),
         color = MaterialTheme.colorScheme.onBackground,

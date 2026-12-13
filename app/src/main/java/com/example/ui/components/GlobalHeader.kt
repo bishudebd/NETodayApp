@@ -1,5 +1,13 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +63,22 @@ fun GlobalHeader(
     onNotificationsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val searchBg by animateColorAsState(
+        targetValue = if (isSearchActive) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        animationSpec = tween(200),
+        label = "header_search_bg"
+    )
+    val notificationsBg by animateColorAsState(
+        targetValue = if (isNotificationsActive) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        animationSpec = tween(200),
+        label = "header_notif_bg"
+    )
+    val logoSurfaceColor by animateColorAsState(
+        targetValue = if (isDarkMode) Color.White else Color.Transparent,
+        animationSpec = tween(240),
+        label = "header_logo_bg"
+    )
+
     Surface(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
@@ -65,8 +90,8 @@ fun GlobalHeader(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .padding(start = 14.dp, end = 6.dp),
+                    .height(58.dp)
+                    .padding(start = 14.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -82,7 +107,7 @@ fun GlobalHeader(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (isDarkMode) Color.White else Color.Transparent
+                        color = logoSurfaceColor
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.splash_netoday_logo),
@@ -104,11 +129,7 @@ fun GlobalHeader(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = if (isSearchActive) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            Color.Transparent
-                        }
+                        color = searchBg
                     ) {
                         IconButton(
                             onClick = onSearchClick,
@@ -131,21 +152,26 @@ fun GlobalHeader(
                         onClick = onToggleDarkMode,
                         modifier = Modifier.testTag("global_header_theme_toggle")
                     ) {
-                        Icon(
-                            imageVector = if (isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = "Toggle dark mode",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(21.dp)
-                        )
+                        AnimatedContent(
+                            targetState = isDarkMode,
+                            transitionSpec = {
+                                (fadeIn(tween(180)) + scaleIn(initialScale = 0.78f, animationSpec = tween(220)))
+                                    .togetherWith(fadeOut(tween(140)) + scaleOut(targetScale = 0.78f, animationSpec = tween(160)))
+                            },
+                            label = "theme_icon_swap"
+                        ) { dark ->
+                            Icon(
+                                imageVector = if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = "Toggle dark mode",
+                                tint = if (dark) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
                     }
 
                     Surface(
                         shape = CircleShape,
-                        color = if (isNotificationsActive) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            Color.Transparent
-                        }
+                        color = notificationsBg
                     ) {
                         IconButton(
                             onClick = onNotificationsClick,
@@ -183,7 +209,7 @@ fun GlobalHeader(
             }
             HorizontalDivider(
                 thickness = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
             )
         }
     }
