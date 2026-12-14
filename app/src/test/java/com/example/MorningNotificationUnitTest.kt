@@ -198,4 +198,31 @@ class MorningNotificationUnitTest {
             MorningScheduleCalculator.millisUntilMorningBannerHide(at900Am, tz)
         )
     }
+
+    @Test
+    fun verifiesScheduledTimeWindowAndNextAlertLabel() {
+        val tz = TimeZone.getTimeZone("Asia/Kolkata")
+        val at750Am = millisAt("Asia/Kolkata", 2026, Calendar.MARCH, 15, 7, 50)
+        val at75930Am = millisAt("Asia/Kolkata", 2026, Calendar.MARCH, 15, 7, 59) + 30_000L
+        val at800Am = millisAt("Asia/Kolkata", 2026, Calendar.MARCH, 15, 8, 0)
+        val at815Am = millisAt("Asia/Kolkata", 2026, Calendar.MARCH, 15, 8, 15)
+
+        assertFalse(MorningScheduleCalculator.isWithinOrPastScheduledTimeToday(at750Am, 8, 0, tz))
+        assertTrue(MorningScheduleCalculator.isWithinOrPastScheduledTimeToday(at75930Am, 8, 0, tz))
+        assertTrue(MorningScheduleCalculator.isWithinOrPastScheduledTimeToday(at800Am, 8, 0, tz))
+        assertTrue(MorningScheduleCalculator.isWithinOrPastScheduledTimeToday(at815Am, 8, 0, tz))
+
+        assertEquals(
+            "Today at 8:00 AM",
+            MorningScheduleCalculator.formatNextScheduleLabel(at750Am, 8, 0, null, tz)
+        )
+        assertEquals(
+            "Tomorrow at 8:00 AM",
+            MorningScheduleCalculator.formatNextScheduleLabel(at815Am, 8, 0, null, tz)
+        )
+        assertEquals(
+            "Tomorrow at 8:00 AM",
+            MorningScheduleCalculator.formatNextScheduleLabel(at750Am, 8, 0, "2026-03-15", tz)
+        )
+    }
 }

@@ -542,6 +542,9 @@ fun NetodayAppRoot(
                                 },
                                 onToggleBreakingNewsAlerts = { enabled ->
                                     sessionViewModel.setBreakingNewsAlertsEnabled(enabled)
+                                },
+                                onSyncMorningSchedule = {
+                                    sessionViewModel.syncMorningNotificationSchedule(context)
                                 }
                             )
                         }

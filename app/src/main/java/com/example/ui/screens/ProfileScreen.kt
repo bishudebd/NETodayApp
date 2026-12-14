@@ -111,6 +111,7 @@ import com.example.domain.model.SignedInUser
 import com.example.domain.model.UserSettings
 import com.example.firebase.GoogleAuthManager
 import com.example.firebase.GoogleSignInOutcome
+import com.example.notifications.MorningNotificationScheduler
 import com.example.notifications.MorningScheduleCalculator
 import com.example.notifications.NotificationHelper
 import com.example.presentation.CloudSyncStatus
@@ -144,7 +145,8 @@ fun ProfileScreen(
     onSignOut: (suspend () -> Unit)? = null,
     onToggleMorningNotification: (Boolean) -> Unit = {},
     onSelectMorningNotificationTime: (Int, Int) -> Unit = { _, _ -> },
-    onToggleBreakingNewsAlerts: (Boolean) -> Unit = {}
+    onToggleBreakingNewsAlerts: (Boolean) -> Unit = {},
+    onSyncMorningSchedule: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -163,14 +165,20 @@ fun ProfileScreen(
     var hasOsNotificationPermission by remember {
         mutableStateOf(NotificationHelper.hasNotificationPermission(context))
     }
+    var canScheduleExactAlarms by remember {
+        mutableStateOf(MorningNotificationScheduler.canScheduleExactAlarms(context))
+    }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 val granted = NotificationHelper.hasNotificationPermission(context)
+                val exactAllowed = MorningNotificationScheduler.canScheduleExactAlarms(context)
                 hasOsNotificationPermission = granted
+                canScheduleExactAlarms = exactAllowed
                 if (granted) {
                     permissionDeniedNote = false
+                    onSyncMorningSchedule()
                 }
             }
         }
@@ -182,6 +190,7 @@ fun ProfileScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasOsNotificationPermission = granted
+        canScheduleExactAlarms = MorningNotificationScheduler.canScheduleExactAlarms(context)
         val target = pendingPermissionTarget
         pendingPermissionTarget = null
         if (granted) {
@@ -193,6 +202,7 @@ fun ProfileScreen(
                 else -> {
                     onToggleNotifications(true)
                     onRefreshPushRegistration()
+                    onSyncMorningSchedule()
                 }
             }
         } else {
@@ -213,34 +223,6 @@ fun ProfileScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Compact Section Title Bar (sits cleanly below GlobalHeader)
-        Surface(
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            Column {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                ) {
-                    Text(
-                        text = "Profile & Preferences",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Cloud sync, exam alerts, reading theme & home layout",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                HorizontalDivider(
-                    thickness = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant
-                )
-            }
-        }
-
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -789,6 +771,19 @@ fun ProfileScreen(
                                 hour = userSettings.morningNotificationHour,
                                 minute = userSettings.morningNotificationMinute
                             )
+                            val nextMorningLabel = remember(
+                                userSettings.morningNotificationHour,
+                                userSettings.morningNotificationMinute,
+                                userSettings.lastMorningSentDate,
+                                morningActive
+                            ) {
+                                MorningScheduleCalculator.formatNextScheduleLabel(
+                                    nowMillis = System.currentTimeMillis(),
+                                    targetHour = userSettings.morningNotificationHour,
+                                    targetMinute = userSettings.morningNotificationMinute,
+                                    lastSentDateKey = userSettings.lastMorningSentDate
+                                )
+                            }
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -827,7 +822,7 @@ fun ProfileScreen(
                                             )
                                             Text(
                                                 text = if (morningActive) {
-                                                    "Once daily at $formattedMorningTime (local time)"
+                                                    "Next alert: $nextMorningLabel"
                                                 } else {
                                                     "Start your day with Jobs, Tripura News, Admit Cards & Results"
                                                 },
@@ -843,6 +838,9 @@ fun ProfileScreen(
                                                 ) {
                                                     pendingPermissionTarget = PendingNotificationPermissionTarget.MORNING_BRIEFING
                                                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                } else if (enable && !NotificationHelper.hasNotificationPermission(context)) {
+                                                    permissionDeniedNote = true
+                                                    NotificationHelper.openSystemNotificationSettings(context)
                                                 } else {
                                                     permissionDeniedNote = false
                                                     onToggleMorningNotification(enable)
@@ -897,6 +895,35 @@ fun ProfileScreen(
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                             )
+                                        }
+                                    }
+
+                                    if (morningActive &&
+                                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                        !canScheduleExactAlarms
+                                    ) {
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "Allow exact alarms for on-time $formattedMorningTime delivery",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            TextButton(
+                                                onClick = {
+                                                    MorningNotificationScheduler.openExactAlarmSettings(context)
+                                                },
+                                                modifier = Modifier.testTag("allow_exact_alarm_button")
+                                            ) {
+                                                Text("Allow")
+                                            }
                                         }
                                     }
                                 }

@@ -21,10 +21,11 @@ data class UserSettings(
     val preferredCategories: Set<String> = setOf("tripura-govt-jobs", "central-govt-jobs"),
     val notificationTopics: Set<String> = NotificationTopic.defaultTopicKeys,
     val homeLayoutStyle: HomeLayoutStyle = HomeLayoutStyle.BENTO,
-    val morningNotificationEnabled: Boolean = false,
+    val morningNotificationEnabled: Boolean = true,
     val morningNotificationHour: Int = 8,
     val morningNotificationMinute: Int = 0,
-    val breakingNewsAlertsEnabled: Boolean = true
+    val breakingNewsAlertsEnabled: Boolean = true,
+    val lastMorningSentDate: String? = null
 ) {
     /**
      * Returns the effective FCM topic set taking into account the Breaking News Alerts toggle.

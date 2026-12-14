@@ -203,6 +203,12 @@ class SessionViewModel(
         }
     }
 
+    fun syncMorningNotificationSchedule(context: Context) {
+        viewModelScope.launch {
+            com.example.notifications.MorningNotificationScheduler.syncFromPreferences(context.applicationContext)
+        }
+    }
+
     fun setBreakingNewsAlertsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             bookmarkSyncRepository.setBreakingNewsAlertsEnabled(enabled)

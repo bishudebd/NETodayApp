@@ -63,10 +63,11 @@ class UserPreferencesStore(context: Context) : DeviceRegistrationStore {
                 ?: setOf("tripura-govt-jobs", "central-govt-jobs"),
             notificationTopics = normalizedTopics,
             homeLayoutStyle = HomeLayoutStyle.fromKey(prefs[Keys.HOME_LAYOUT_STYLE]),
-            morningNotificationEnabled = prefs[Keys.MORNING_NOTIFICATION_ENABLED] ?: false,
+            morningNotificationEnabled = prefs[Keys.MORNING_NOTIFICATION_ENABLED] ?: true,
             morningNotificationHour = (prefs[Keys.MORNING_NOTIFICATION_HOUR] ?: 8).coerceIn(0, 23),
             morningNotificationMinute = (prefs[Keys.MORNING_NOTIFICATION_MINUTE] ?: 0).coerceIn(0, 59),
-            breakingNewsAlertsEnabled = prefs[Keys.BREAKING_NEWS_ALERTS_ENABLED] ?: true
+            breakingNewsAlertsEnabled = prefs[Keys.BREAKING_NEWS_ALERTS_ENABLED] ?: true,
+            lastMorningSentDate = prefs[Keys.LAST_MORNING_SENT_DATE]?.takeIf { it.isNotBlank() }
         )
     }
 

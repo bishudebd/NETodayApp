@@ -112,6 +112,72 @@ object MorningScheduleCalculator {
     }
 
     /**
+     * Returns the absolute epoch timestamp (UTC millis) for the next scheduled morning trigger.
+     */
+    fun computeNextTriggerAtMillis(
+        nowMillis: Long,
+        targetHour: Int,
+        targetMinute: Int,
+        lastSentDateKey: String?,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Long {
+        return nowMillis + computeDelayUntilNextTriggerMillis(
+            nowMillis = nowMillis,
+            targetHour = targetHour,
+            targetMinute = targetMinute,
+            lastSentDateKey = lastSentDateKey,
+            timeZone = timeZone
+        )
+    }
+
+    /**
+     * Checks that [nowMillis] has reached today's scheduled [targetHour]:[targetMinute]
+     * (allowing a small [earlyToleranceMillis] clock-jitter window) so an early wake-up
+     * never fires the morning briefing prematurely.
+     */
+    fun isWithinOrPastScheduledTimeToday(
+        nowMillis: Long,
+        targetHour: Int,
+        targetMinute: Int,
+        timeZone: TimeZone = TimeZone.getDefault(),
+        earlyToleranceMillis: Long = 60_000L
+    ): Boolean {
+        val safeHour = targetHour.coerceIn(0, 23)
+        val safeMinute = targetMinute.coerceIn(0, 59)
+        val targetCal = Calendar.getInstance(timeZone).apply {
+            timeInMillis = nowMillis
+            set(Calendar.HOUR_OF_DAY, safeHour)
+            set(Calendar.MINUTE, safeMinute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return nowMillis + earlyToleranceMillis >= targetCal.timeInMillis
+    }
+
+    /**
+     * Formats a concise label such as `"Today at 8:00 AM"` or `"Tomorrow at 8:00 AM"` for Profile UI.
+     */
+    fun formatNextScheduleLabel(
+        nowMillis: Long,
+        targetHour: Int,
+        targetMinute: Int,
+        lastSentDateKey: String?,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): String {
+        val nextAt = computeNextTriggerAtMillis(
+            nowMillis = nowMillis,
+            targetHour = targetHour,
+            targetMinute = targetMinute,
+            lastSentDateKey = lastSentDateKey,
+            timeZone = timeZone
+        )
+        val todayKey = formatLocalDateKey(nowMillis, timeZone)
+        val nextKey = formatLocalDateKey(nextAt, timeZone)
+        val dayPrefix = if (nextKey == todayKey) "Today" else "Tomorrow"
+        return "$dayPrefix at ${formatTime12Hour(targetHour, targetMinute)}"
+    }
+
+    /**
      * Guards against sending disabled, unpermitted, or duplicate morning notifications.
      */
     fun shouldSendMorningNotificationNow(
